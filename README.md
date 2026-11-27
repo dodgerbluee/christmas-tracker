@@ -44,14 +44,14 @@ The 2026 workbook’s Sanders tab repeats the 2025 gift entries. If that tab is 
 
 ## Deploy with Portainer
 
-GitHub Actions publishes `linux/amd64` images to `ghcr.io/dodgerbluee/christmas-tracker`. Pushing a version tag such as `v0.2.0` publishes `0.2.0`. Running **Build and Push Docker Image** manually on a branch publishes a `sha-<commit>` tag.
+GitHub Actions publishes `linux/amd64` images to `ghcr.io/dodgerbluee/christmas-tracker`. Pushing a version tag such as `v0.2.1` publishes `0.2.1`. Running **Build and Push Docker Image** manually on a branch publishes a `sha-<commit>` tag.
 
 Set the stack's `PUBLIC_ORIGIN` to your HTTPS app URL and point your reverse proxy at the Docker host on port 8080.
 
 ```yaml
 services:
   christmas-tracker:
-    image: ghcr.io/dodgerbluee/christmas-tracker:0.2.0
+    image: ghcr.io/dodgerbluee/christmas-tracker:0.2.1
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -63,5 +63,7 @@ services:
 volumes:
   christmas-data:
 ```
+
+Both named volumes and local Docker host bind mounts are supported at `/data`. The image prepares a fresh mount on startup and runs the app as UID/GID `10001:10001`. For a bind mount, replace `christmas-data:/data` with `/docker/christmas-tracker:/data` and remove the top-level named volume declaration.
 
 Keep the same volume when upgrading to retain users, gift lists, and sign-in settings. To import Excel, mount the file read-only into a one-off container alongside the same data volume and pass the container path to the `import` command.
