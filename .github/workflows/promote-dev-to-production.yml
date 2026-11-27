@@ -1,0 +1,111 @@
+name: Promote Dev to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "promote" to confirm promotion to prod and latest
+        required: true
+        type: string
+      version:
+        description: Release version, for example 0.2.3
+        required: true
+        type: string
+      digest:
+        description: Optional sha256 digest to require for the current dev image
+        required: false
+        type: string
+
+concurrency:
+  group: promote-production
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Validate promotion
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          VERSION: ${{ inputs.version }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
+        run: |
+          test "$CONFIRM" = promote
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          if [[ -n "$EXPECTED_DIGEST" ]]; then
+            [[ "$EXPECTED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve and validate the candidate
+        id: candidate
+        env:
+          VERSION: ${{ inputs.version }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest=$(docker buildx imagetools inspect "$image:dev" | awk '$1 == "Digest:" && !found++ { print $2 }')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          if [[ -n "$EXPECTED_DIGEST" && "$digest" != "$EXPECTED_DIGEST" ]]; then
+            echo "::error::dev changed after testing. Review the current image before promoting it."
+            exit 1
+          fi
+          if existing=$(docker buildx imagetools inspect "$image:$VERSION" 2>&1); then
+            existing_digest=$(awk '$1 == "Digest:" && !found++ { print $2 }' <<< "$existing")
+            if [[ "$existing_digest" != "$digest" ]]; then
+              echo "::error::Image version $VERSION already points to a different digest."
+              exit 1
+            fi
+          elif ! grep -Eqi 'not found|manifest unknown' <<< "$existing"; then
+            echo "$existing" >&2
+            exit 1
+          fi
+          docker pull --platform linux/amd64 "$image@$digest"
+          revision=$(docker image inspect "$image@$digest" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          {
+            echo "image=$image"
+            echo "digest=$digest"
+            echo "revision=$revision"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish the production image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          IMAGE: ${{ steps.candidate.outputs.image }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
+          REVISION: ${{ steps.candidate.outputs.revision }}
+        run: |
+          if tag_revision=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq .object.sha 2>&1); then
+            if [[ "$tag_revision" != "$REVISION" ]]; then
+              echo "::error::Git tag v$VERSION already points to a different revision."
+              exit 1
+            fi
+          elif ! grep -q 'HTTP 404' <<< "$tag_revision"; then
+            echo "$tag_revision" >&2
+            exit 1
+          fi
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+          if ! gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+              --target "$REVISION" --title "v$VERSION" --generate-notes --latest
+          fi
+          docker buildx imagetools create --tag "$IMAGE:prod" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+          {
+            echo "### Promoted v$VERSION to prod and latest"
+            echo
+            echo "\`$IMAGE@$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"

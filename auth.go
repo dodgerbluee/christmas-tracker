@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/crypto/argon2"
@@ -133,6 +134,10 @@ func randomToken() (string, error) {
 func tokenHash(token string) string {
 	digest := sha256.Sum256([]byte(token))
 	return base64.RawURLEncoding.EncodeToString(digest[:])
+}
+
+func passwordLengthAllowed(password string) bool {
+	return len(password) <= 256 && utf8.RuneCountInString(password) >= 10
 }
 
 func passwordHash(password string) (string, error) {

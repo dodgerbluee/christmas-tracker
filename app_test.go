@@ -170,11 +170,12 @@ func TestOIDCSignInAndLink(t *testing.T) {
 		handler.ServeHTTP(w, r.WithContext(oidc.ClientContext(r.Context(), provider.Client())))
 	})
 	request(t, h, "GET", "/api/admin/login", "", nil, 401)
+	request(t, h, "POST", "/api/auth/setup", `{"username":"alice","password":"123456789"}`, nil, 400)
 	setupInfo := request(t, h, "GET", "/api/auth/session", "", nil, 200)
 	if !strings.Contains(setupInfo.Body.String(), `"setup":true`) {
 		t.Fatal(setupInfo.Body.String())
 	}
-	local := sessionFrom(t, request(t, h, "POST", "/api/auth/setup", `{"username":"alice","password":"test password 123"}`, nil, 204))
+	local := sessionFrom(t, request(t, h, "POST", "/api/auth/setup", `{"username":"alice","password":"1234567890"}`, nil, 204))
 	request(t, h, "POST", "/api/auth/setup", `{"username":"extra","password":"test password 123"}`, nil, 409)
 	request(t, h, "POST", "/api/admin/users", `{"username":"bob","password":"test password 123"}`, local, 204)
 	bob := sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"bob","password":"test password 123"}`, nil, 204))
@@ -188,7 +189,7 @@ func TestOIDCSignInAndLink(t *testing.T) {
 		t.Fatal("client secret must not be returned")
 	}
 	request(t, h, "PUT", "/api/admin/login", `{"revision":0}`, local, 409)
-	link := request(t, h, "POST", "/api/auth/oidc/link", `{"password":"test password 123"}`, local, 200)
+	link := request(t, h, "POST", "/api/auth/oidc/link", `{"password":"1234567890"}`, local, 200)
 	var destination struct{ URL string }
 	if err := json.Unmarshal(link.Body.Bytes(), &destination); err != nil {
 		t.Fatal(err)

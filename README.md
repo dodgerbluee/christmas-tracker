@@ -13,7 +13,7 @@ go build -o christmas .
 ./christmas
 ```
 
-Open <http://127.0.0.1:8080> and create the first account. This account is the administrator. Complete this step before granting others access to the site. The administrator can create additional password users in **Admin settings**. For administrator password recovery, run `./christmas user YOUR_USERNAME` and supply a new password of at least 12 bytes on standard input. It also restores password sign-in for the administrator if it was disabled.
+Open <http://127.0.0.1:8080> and create the first account. This account is the administrator. Complete this step before granting others access to the site. The administrator can create additional password users in **Admin settings**. For administrator password recovery, run `./christmas user YOUR_USERNAME` and supply a new password of at least 10 characters on standard input. It also restores password sign-in for the administrator if it was disabled.
 
 SQLite data defaults to `christmas.db`. Set `DATA_DIR` to use a different directory or `DATABASE_PATH` to override the full file path. Set `ADDR` to change the listening address, or `WEB_DIR` to override the Angular build directory.
 
@@ -44,14 +44,14 @@ The 2026 workbook’s Sanders tab repeats the 2025 gift entries. If that tab is 
 
 ## Deploy with Portainer
 
-GitHub Actions publishes `linux/amd64` images to `ghcr.io/dodgerbluee/christmas-tracker`. Pushing a version tag such as `v0.2.2` publishes `0.2.2`. Running **Build and Push Docker Image** manually on a branch publishes a `sha-<commit>` tag.
+GitHub Actions publishes `linux/amd64` images to `ghcr.io/dodgerbluee/christmas-tracker`. Pushes to `main` or `master` publish `dev` and `sha-<commit>` tags. Run **Promote Dev to Production** in GitHub Actions with a version and the confirmation `promote` to publish the tested `dev` digest as the version, `prod`, and `latest`, and create a GitHub release. Optionally supply the tested digest to prevent promoting a newer build.
 
 Set the stack's `PUBLIC_ORIGIN` to your HTTPS app URL and point your reverse proxy at the Docker host on port 8080.
 
 ```yaml
 services:
   christmas-tracker:
-    image: ghcr.io/dodgerbluee/christmas-tracker:0.2.2
+    image: ghcr.io/dodgerbluee/christmas-tracker:latest
     restart: unless-stopped
     ports:
       - "8080:8080"

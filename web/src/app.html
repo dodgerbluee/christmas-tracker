@@ -28,7 +28,7 @@
         <h1>Create administrator account</h1>
         <form ngNoForm (submit)="$event.preventDefault(); setup(setupUser.value, setupPassword.value)">
           <label>Username <input #setupUser name="username" autocomplete="username" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,39}" required></label>
-          <label>Password <input #setupPassword name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+          <label>Password <input #setupPassword name="password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
           <button class="primary" [disabled]="busy">Create account</button>
         </form>
       } @else {
@@ -71,7 +71,7 @@
         <form #newUserForm ngNoForm (submit)="$event.preventDefault(); createUser(newUserForm, newUsername.value, newPassword.value)">
           <div class="fields">
             <label>Username <input #newUsername name="username" autocomplete="off" maxlength="40" required></label>
-            <label>Password <input #newPassword name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+            <label>Password <input #newPassword name="password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
           </div>
           <div><button class="primary" [disabled]="busy">Create user</button></div>
         </form>

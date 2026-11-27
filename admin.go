@@ -69,8 +69,8 @@ func (a *app) setupAccount(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) createLocalUser(w http.ResponseWriter, r *http.Request, username, password string, setup bool) (int64, bool) {
 	username = strings.TrimSpace(username)
-	if !usernamePattern.MatchString(username) || len(password) < 12 || len(password) > 256 {
-		problem(w, 400, "Use a valid username and a password of 12 to 256 bytes")
+	if !usernamePattern.MatchString(username) || !passwordLengthAllowed(password) {
+		problem(w, 400, "Use a valid username and a password of at least 10 characters and at most 256 bytes")
 		return 0, false
 	}
 	if !a.allowPasswordAttempt(r) {

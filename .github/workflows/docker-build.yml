@@ -2,9 +2,14 @@ name: Build and Push Docker Image
 
 on:
   push:
+    branches: [main, master]
     tags:
       - 'v*'
   workflow_dispatch:
+
+concurrency:
+  group: image-build-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   REGISTRY: ghcr.io
@@ -41,15 +46,25 @@ jobs:
             echo "::error::Invalid Docker tag: $version"
             exit 1
           fi
-          echo "tag=$REGISTRY/${GITHUB_REPOSITORY,,}:$version" >> "$GITHUB_OUTPUT"
+          image="$REGISTRY/${GITHUB_REPOSITORY,,}"
+          {
+            echo "tags<<EOF"
+            echo "$image:$version"
+            if [[ "$GITHUB_REF_TYPE" == branch && ( "$GITHUB_REF_NAME" == main || "$GITHUB_REF_NAME" == master ) ]]; then
+              echo "$image:dev"
+            fi
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v7
         with:
           context: .
           push: true
-          tags: ${{ steps.image.outputs.tag }}
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: ${{ steps.image.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           platforms: linux/amd64

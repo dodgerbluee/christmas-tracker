@@ -60,8 +60,8 @@ func run() error {
 				return err
 			}
 			password := strings.TrimRight(string(data), "\r\n")
-			if len(password) < 12 || len(password) > 256 {
-				return errors.New("password must be 12 to 256 bytes")
+			if !passwordLengthAllowed(password) {
+				return errors.New("password must be at least 10 characters and at most 256 bytes")
 			}
 			hash, err := passwordHash(password)
 			if err != nil {
