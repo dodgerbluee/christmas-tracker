@@ -4,7 +4,7 @@ Angular and Go gift tracker with private lists, optional prices, recipient histo
 
 ## Run locally
 
-Requires Node.js 22, Go 1.26 or later, and a C compiler for SQLite (Xcode Command Line Tools on macOS).
+Requires Node.js 22 and Go 1.26 or later.
 
 ```sh
 npm --prefix web ci
@@ -15,7 +15,7 @@ go build -o christmas .
 
 Open <http://127.0.0.1:8080> and create the first account. This account is the administrator. Complete this step before granting others access to the site. The administrator can create additional password users in **Admin settings**. For administrator password recovery, run `./christmas user YOUR_USERNAME` and supply a new password of at least 12 bytes on standard input. It also restores password sign-in for the administrator if it was disabled.
 
-SQLite data defaults to `christmas.db`. Set `DATABASE_PATH` to use a different file, `ADDR` to change the listening address, or `WEB_DIR` to override the Angular build directory.
+SQLite data defaults to `christmas.db`. Set `DATA_DIR` to use a different directory or `DATABASE_PATH` to override the full file path. Set `ADDR` to change the listening address, or `WEB_DIR` to override the Angular build directory.
 
 ## Configure authentik or another OIDC provider
 
@@ -44,14 +44,14 @@ The 2026 workbook’s Sanders tab repeats the 2025 gift entries. If that tab is 
 
 ## Deploy with Portainer
 
-GitHub Actions publishes `linux/amd64` images to `ghcr.io/dodgerbluee/christmas-tracker`. Pushing a version tag such as `v0.2.1` publishes `0.2.1`. Running **Build and Push Docker Image** manually on a branch publishes a `sha-<commit>` tag.
+GitHub Actions publishes `linux/amd64` images to `ghcr.io/dodgerbluee/christmas-tracker`. Pushing a version tag such as `v0.2.2` publishes `0.2.2`. Running **Build and Push Docker Image** manually on a branch publishes a `sha-<commit>` tag.
 
 Set the stack's `PUBLIC_ORIGIN` to your HTTPS app URL and point your reverse proxy at the Docker host on port 8080.
 
 ```yaml
 services:
   christmas-tracker:
-    image: ghcr.io/dodgerbluee/christmas-tracker:0.2.1
+    image: ghcr.io/dodgerbluee/christmas-tracker:0.2.2
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -64,6 +64,6 @@ volumes:
   christmas-data:
 ```
 
-Both named volumes and local Docker host bind mounts are supported at `/data`. The image prepares a fresh mount on startup and runs the app as UID/GID `10001:10001`. For a bind mount, replace `christmas-data:/data` with `/docker/christmas-tracker:/data` and remove the top-level named volume declaration.
+Both named volumes and local Docker host bind mounts are supported at `/data`. The container uses `/data/christmas.db` by default and creates the database directory as needed. Like Docked, it uses the default container user and leaves mount ownership alone. For a bind mount, replace `christmas-data:/data` with `/docker/christmas-tracker:/data` and remove the top-level named volume declaration.
 
 Keep the same volume when upgrading to retain users, gift lists, and sign-in settings. To import Excel, mount the file read-only into a one-off container alongside the same data volume and pass the container path to the `import` command.

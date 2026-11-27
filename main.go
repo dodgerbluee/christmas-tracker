@@ -10,15 +10,12 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
-
-	_ "github.com/mattn/go-sqlite3"
 )
 
 //go:embed schema.sql
@@ -45,17 +42,11 @@ func env(key, fallback string) string {
 }
 
 func run() error {
-	path := env("DATABASE_PATH", "christmas.db")
-	source := (&url.URL{Scheme: "file", Opaque: path}).String()
-	db, err := sql.Open("sqlite3", source+"?_foreign_keys=on&_busy_timeout=5000&_journal_mode=WAL")
+	db, err := openDatabase(databasePath())
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
-		return err
-	}
 	a := &app{db: db}
 	args := os.Args[1:]
 	if len(args) > 0 {

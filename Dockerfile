@@ -6,24 +6,21 @@ COPY web/angular.json web/tsconfig.json ./
 COPY web/src ./src
 RUN npm run build
 
-FROM golang:1.26-bookworm AS backend
+FROM golang:1.26-alpine AS backend
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go schema.sql ./
-RUN go test ./... && go build -trimpath -o /out/christmas .
+ENV CGO_ENABLED=0
+RUN go test -trimpath ./... && go build -trimpath -o /out/christmas .
 
-FROM debian:bookworm-slim
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates gosu \
-    && rm -rf /var/lib/apt/lists/* \
-    && mkdir /data \
-    && chown 10001:10001 /data
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates
+WORKDIR /app
 COPY --from=backend /out/christmas /usr/local/bin/christmas
 COPY --from=frontend /src/web/dist/gift-tracker/browser /app/web
-COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENV ADDR=0.0.0.0:8080 \
-    DATABASE_PATH=/data/christmas.db \
+    DATA_DIR=/data \
     WEB_DIR=/app/web
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+ENTRYPOINT ["/usr/local/bin/christmas"]

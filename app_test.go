@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -24,15 +26,11 @@ import (
 
 func testApp(t *testing.T) *app {
 	t.Helper()
-	db, err := sql.Open("sqlite3", "file:"+t.TempDir()+"/test.db?_foreign_keys=on")
+	db, err := openDatabase(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
-		t.Fatal(err)
-	}
 	return &app{db: db, auth: authConfig{origin: "https://gifts.test", secure: true}}
 }
 
@@ -281,5 +279,45 @@ func TestExistingInstallKeepsFirstAccountAsAdmin(t *testing.T) {
 	settings, err := a.settings(context.Background())
 	if err != nil || settings.Secret != "legacy-secret" || !settings.Enabled || !settings.Password {
 		t.Fatalf("existing settings were not preserved: %v", err)
+	}
+}
+
+func TestDatabaseCreatesMissingDirectoryAndReopens(t *testing.T) {
+	t.Setenv("DATA_DIR", filepath.Join(t.TempDir(), "nested #?", "store"))
+	t.Setenv("DATABASE_PATH", "")
+	path := databasePath()
+	db, err := openDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO users(username) VALUES ('owner')`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	db, err = openDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var username, mode string
+	var foreignKeys int
+	if err := db.QueryRow(`SELECT username FROM users`).Scan(&username); err != nil || username != "owner" {
+		t.Fatalf("reopen database: %q %v", username, err)
+	}
+	if err := db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil || mode != "wal" {
+		t.Fatalf("journal mode: %q %v", mode, err)
+	}
+	if err := db.QueryRow(`PRAGMA foreign_keys`).Scan(&foreignKeys); err != nil || foreignKeys != 1 {
+		t.Fatalf("foreign keys: %d %v", foreignKeys, err)
+	}
+	t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "override.db"))
+	if databasePath() != os.Getenv("DATABASE_PATH") {
+		t.Fatal("explicit database path must take precedence")
 	}
 }
