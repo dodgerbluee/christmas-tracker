@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -321,4 +322,54 @@ func TestDatabaseCreatesMissingDirectoryAndReopens(t *testing.T) {
 	if databasePath() != os.Getenv("DATABASE_PATH") {
 		t.Fatal("explicit database path must take precedence")
 	}
+}
+
+func TestGiftOrderIsScopedAndPersists(t *testing.T) {
+	a := testApp(t)
+	hash, err := passwordHash("gift-order-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?),('bob',?);
+		INSERT INTO groups(id,owner,name) VALUES (1,1,'Kids');
+		INSERT INTO lists(id,group_id,owner,year) VALUES (1,1,1,2025),(2,1,1,2026);
+		INSERT INTO recipients(id,owner,name) VALUES (1,1,'Alex'),(2,1,'Jamie');
+		INSERT INTO gifts(id,list_id,owner,recipient_id,name,status) VALUES
+		(1,1,1,1,'Book','Idea'),(2,1,1,1,'Ball','Idea'),(3,1,1,1,'Puzzle','Idea'),
+		(4,1,1,2,'Train','Idea'),(5,2,1,1,'Game','Idea'),(6,1,1,2,'Toy','Idea');
+		INSERT INTO shares VALUES (1,2,'viewer')`, hash, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	login := func(username string) *http.Cookie {
+		return sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"`+username+`","password":"gift-order-test"}`, nil, 204))
+	}
+	alice, bob := login("alice"), login("bob")
+	const list = "/api/lists/1/gifts"
+	assertOrder := func(expected ...int64) {
+		t.Helper()
+		var gifts []gift
+		w := request(t, a.handler(t.TempDir()), "GET", list, "", alice, 200)
+		if err := json.Unmarshal(w.Body.Bytes(), &gifts); err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for _, row := range gifts {
+			got = append(got, row.ID)
+		}
+		if !slices.Equal(got, expected) {
+			t.Fatalf("gift order %v, want %v", got, expected)
+		}
+	}
+	assertOrder(1, 2, 3, 4, 6)
+	request(t, h, "PUT", list+"/3/order", `{"targetId":1}`, bob, 403)
+	request(t, h, "PUT", list+"/3/order", `{"targetId":4}`, alice, 409)
+	request(t, h, "PUT", list+"/3/order", `{"targetId":5}`, alice, 409)
+	request(t, h, "PUT", list+"/3/order", `{"targetId":1}`, alice, 204)
+	request(t, h, "PUT", "/api/lists/1/shares", `{"username":"bob","role":"editor"}`, alice, 204)
+	request(t, h, "PUT", list+"/1/order", `{"targetId":2,"after":true}`, bob, 204)
+	assertOrder(3, 2, 1, 4, 6)
+	request(t, h, "PUT", list+"/6/order", `{"targetId":4}`, alice, 204)
+	request(t, h, "PUT", list+"/3", `{"recipient":"Jamie","name":"Puzzle","status":"Idea"}`, alice, 204)
+	assertOrder(2, 1, 6, 4, 3)
 }

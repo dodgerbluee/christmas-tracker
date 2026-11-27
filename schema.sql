@@ -75,3 +75,13 @@ CREATE TABLE IF NOT EXISTS login_settings (
  client_id TEXT NOT NULL DEFAULT '',
  client_secret TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS gift_order (
+ gift_id INTEGER PRIMARY KEY REFERENCES gifts(id) ON DELETE CASCADE,
+ position INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS clear_gift_order_on_recipient_change
+AFTER UPDATE OF recipient_id ON gifts
+WHEN OLD.recipient_id <> NEW.recipient_id
+BEGIN
+ DELETE FROM gift_order WHERE gift_id = NEW.id;
+END;

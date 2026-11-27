@@ -71,6 +71,10 @@ class App implements OnInit {
   newGroupId = 0;
   draft?: GiftDraft;
   deleting?: Gift;
+  draggedGift?: Gift;
+  private touchPointer?: number;
+  dropTarget?: { id: number; after: boolean };
+  orderMessage = '';
   leftYear = this.currentYear - 1;
   rightYear = this.currentYear;
   compareOwner = '';
@@ -225,6 +229,8 @@ class App implements OnInit {
   }
 
   private closeEditors() {
+    this.endGiftDrag();
+    this.orderMessage = '';
     this.sharing = false;
     this.shares = [];
     this.shareDraft = { username: '', role: 'viewer' };
@@ -240,6 +246,11 @@ class App implements OnInit {
       this.year = year;
       await this.refreshLists();
     });
+  }
+
+  selectListById(id: number | null) {
+    const list = this.lists.find(item => item.id === id);
+    if (list) return this.selectList(list);
   }
 
   selectList(list: GiftList) {
@@ -293,6 +304,129 @@ class App implements OnInit {
       giver: gift.giver, category: gift.category, notes: gift.notes, giftNumber: gift.giftNumber
     } : { recipient: '', name: '', price: null, status: 'Idea', giver: '', category: '', notes: '', giftNumber: '' };
     requestAnimationFrame(() => document.getElementById('gift-recipient')?.focus());
+  }
+
+  startGiftDrag(event: DragEvent, gift: Gift) {
+    if (!this.canEdit || this.busy || !event.dataTransfer) {
+      event.preventDefault();
+      return;
+    }
+    this.draggedGift = gift;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(gift.id));
+  }
+
+  hoverGift(event: DragEvent, target: Gift) {
+    if (!this.markGiftDrop(target, event.currentTarget as HTMLElement, event.clientY)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  }
+
+  private markGiftDrop(target: Gift, row: HTMLElement, pointerY: number) {
+    if (!this.draggedGift || this.draggedGift.id === target.id ||
+        this.draggedGift.recipientId !== target.recipientId || this.busy) {
+      this.dropTarget = undefined;
+      return false;
+    }
+    const bounds = row.getBoundingClientRect();
+    this.dropTarget = { id: target.id, after: pointerY > bounds.top + bounds.height / 2 };
+    return true;
+  }
+
+  dropGift(event: DragEvent, target: Gift) {
+    if (!this.markGiftDrop(target, event.currentTarget as HTMLElement, event.clientY)) {
+      this.endGiftDrag();
+      return;
+    }
+    event.preventDefault();
+    return this.finishGiftDrop();
+  }
+
+  startTouchDrag(event: PointerEvent, gift: Gift) {
+    if (event.pointerType === 'mouse' || !event.isPrimary || !this.canEdit || this.busy) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    this.touchPointer = event.pointerId;
+    this.draggedGift = gift;
+  }
+
+  hoverTouchGift(event: PointerEvent) {
+    if (this.touchPointer !== event.pointerId) return;
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('tr[data-gift-id]');
+    const target = row && this.gifts.find(gift => gift.id === Number(row.dataset.giftId));
+    if (row && target) this.markGiftDrop(target, row, event.clientY);
+    else this.dropTarget = undefined;
+  }
+
+  endTouchDrag(event: PointerEvent) {
+    if (this.touchPointer !== event.pointerId) return;
+    this.hoverTouchGift(event);
+    return this.finishGiftDrop();
+  }
+
+  cancelTouchDrag(event: PointerEvent) {
+    if (this.touchPointer === event.pointerId) this.endGiftDrag();
+  }
+
+  private finishGiftDrop() {
+    const gift = this.draggedGift;
+    const drop = this.dropTarget;
+    const target = this.gifts.find(row => row.id === drop?.id);
+    this.endGiftDrag();
+    if (gift && drop && target) return this.moveGift(gift, target, drop.after);
+  }
+
+  endGiftDrag() {
+    this.touchPointer = undefined;
+    this.draggedGift = undefined;
+    this.dropTarget = undefined;
+  }
+
+  reorderWithKey(event: KeyboardEvent, gift: Gift) {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    return this.moveGiftByOffset(gift.id, event.key === 'ArrowUp' ? -1 : 1);
+  }
+
+  moveGiftByOffset(id: number, offset: -1 | 1) {
+    const gift = this.gifts.find(gift => gift.id === id);
+    if (!gift) return;
+    const siblings = this.gifts.filter(row => row.recipientId === gift.recipientId);
+    const target = siblings[siblings.findIndex(row => row.id === id) + offset];
+    if (target) return this.moveGift(gift, target, offset === 1);
+  }
+
+  get editingGift() {
+    return this.gifts.find(gift => gift.id === this.draft?.id);
+  }
+
+  canMoveGift(id: number, offset: -1 | 1) {
+    const gift = this.editingGift;
+    if (!gift || gift.id !== id) return false;
+    const siblings = this.gifts.filter(row => row.recipientId === gift.recipientId);
+    const target = siblings.findIndex(row => row.id === id) + offset;
+    return target >= 0 && target < siblings.length;
+  }
+
+  private moveGift(gift: Gift, target: Gift, after: boolean) {
+    const list = this.list;
+    if (!list || !this.canEdit || gift.recipientId !== target.recipientId) return;
+    this.orderMessage = '';
+    return this.act(async () => {
+      const path = '/lists/' + list.id + '/gifts';
+      try {
+        await api(path + '/' + gift.id + '/order', 'PUT', { targetId: target.id, after });
+      } catch (error) {
+        if (error instanceof RequestError && (error.status === 404 || error.status === 409)) {
+          this.gifts = await api<Gift[]>(path);
+        }
+        throw error;
+      }
+      this.gifts = await api<Gift[]>(path);
+      const siblings = this.gifts.filter(row => row.recipientId === gift.recipientId);
+      const position = siblings.findIndex(row => row.id === gift.id);
+      if (position >= 0) this.orderMessage = `${gift.name} moved to position ${position + 1} of ${siblings.length}.`;
+    });
   }
 
   saveGift() {

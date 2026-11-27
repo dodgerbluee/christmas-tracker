@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -97,6 +98,7 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 	list("GET /api/lists/{list}/gifts", "viewer", a.gifts)
 	list("POST /api/lists/{list}/gifts", "editor", a.saveGift)
 	list("PUT /api/lists/{list}/gifts/{gift}", "editor", a.saveGift)
+	list("PUT /api/lists/{list}/gifts/{gift}/order", "editor", a.moveGift)
 	list("DELETE /api/lists/{list}/gifts/{gift}", "editor", a.deleteGift)
 	list("GET /api/lists/{list}/shares", "owner", a.shares)
 	list("PUT /api/lists/{list}/shares", "owner", a.saveShare)
@@ -218,11 +220,66 @@ func (a *app) createList(w http.ResponseWriter, r *http.Request, user account) {
 
 func (a *app) gifts(w http.ResponseWriter, r *http.Request, tx *sql.Tx, id, owner int64, role string) {
 	rows, err := tx.Query(`SELECT g.id,g.recipient_id,r.name,g.name,g.price_cents,g.status,g.giver,g.category,g.notes,g.gift_number
-  FROM gifts g JOIN recipients r ON r.id=g.recipient_id WHERE g.list_id=? ORDER BY r.name,g.id`, id)
+  FROM gifts g JOIN recipients r ON r.id=g.recipient_id LEFT JOIN gift_order o ON o.gift_id=g.id
+  WHERE g.list_id=? ORDER BY r.name, o.position IS NULL, o.position, g.id`, id)
 	values, err := collect(rows, err, func(r *sql.Rows, v *gift) error {
 		return r.Scan(&v.ID, &v.RecipientID, &v.Recipient, &v.Name, &v.PriceCents, &v.Status, &v.Giver, &v.Category, &v.Notes, &v.GiftNumber)
 	})
 	result(w, values, err)
+}
+
+func (a *app) moveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, role string) {
+	id, ok := pathID(w, r, "gift")
+	if !ok {
+		return
+	}
+	var input struct {
+		TargetID int64 `json:"targetId"`
+		After    bool  `json:"after"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	if input.TargetID <= 0 || input.TargetID == id {
+		problem(w, 400, "Choose a different gift to move next to")
+		return
+	}
+	var recipient int64
+	err := tx.QueryRow(`SELECT recipient_id FROM gifts WHERE list_id=? AND id=?`, list, id).Scan(&recipient)
+	if errors.Is(err, sql.ErrNoRows) {
+		problem(w, 404, "Gift not found")
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	rows, err := tx.Query(`SELECT g.id FROM gifts g LEFT JOIN gift_order o ON o.gift_id=g.id
+  WHERE g.list_id=? AND g.recipient_id=? ORDER BY o.position IS NULL,o.position,g.id`, list, recipient)
+	ids, err := collect(rows, err, func(row *sql.Rows, id *int64) error { return row.Scan(id) })
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	from := slices.Index(ids, id)
+	ids = slices.Delete(ids, from, from+1)
+	target := slices.Index(ids, input.TargetID)
+	if target < 0 {
+		problem(w, 409, "Both gifts must still belong to the same recipient and list")
+		return
+	}
+	if input.After {
+		target++
+	}
+	ids = slices.Insert(ids, target, id)
+	for position, giftID := range ids {
+		if _, err := tx.Exec(`INSERT INTO gift_order(gift_id,position) VALUES (?,?)
+   ON CONFLICT(gift_id) DO UPDATE SET position=excluded.position`, giftID, position); err != nil {
+			serverError(w, err)
+			return
+		}
+	}
+	finish(w, tx, nil)
 }
 
 func recipientID(tx *sql.Tx, owner int64, name string) (int64, error) {
