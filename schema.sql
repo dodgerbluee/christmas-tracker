@@ -60,3 +60,18 @@ CREATE TABLE IF NOT EXISTS shares (
  role TEXT NOT NULL CHECK (role IN ('viewer', 'editor')),
  PRIMARY KEY (list_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS instance_admin (
+ id INTEGER PRIMARY KEY CHECK (id = 1),
+ user_id INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS login_settings (
+ id INTEGER PRIMARY KEY CHECK (id = 1),
+ revision INTEGER NOT NULL DEFAULT 1,
+ password_enabled INTEGER NOT NULL DEFAULT 1,
+ oidc_enabled INTEGER NOT NULL DEFAULT 0,
+ auto_register INTEGER NOT NULL DEFAULT 1,
+ provider_name TEXT NOT NULL DEFAULT 'authentik',
+ issuer TEXT NOT NULL DEFAULT '',
+ client_id TEXT NOT NULL DEFAULT '',
+ client_secret TEXT NOT NULL DEFAULT ''
+);

@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,12 +25,12 @@ import (
 const sessionCookie = "gift_session"
 const loginCookie = "gift_oidc"
 
+var errLoginSettingsChanged = errors.New("sign-in settings changed")
+
 type authConfig struct {
-	origin, issuer   string
-	password, secure bool
-	verifier         *oidc.IDTokenVerifier
-	oauth            oauth2.Config
-	attempts         loginLimiter
+	origin   string
+	secure   bool
+	attempts loginLimiter
 }
 
 type loginLimiter struct {
@@ -78,33 +79,47 @@ func (a *app) configureAuth(ctx context.Context) error {
 	if !a.auth.secure && !(origin.Scheme == "http" && (origin.Hostname() == "localhost" || origin.Hostname() == "127.0.0.1" || origin.Hostname() == "::1")) {
 		return errors.New("PUBLIC_ORIGIN must use HTTPS outside localhost")
 	}
-	mode := env("AUTH_MODE", "password")
-	if mode != "password" && mode != "oidc" && mode != "both" {
-		return errors.New("AUTH_MODE must be password, oidc, or both")
+	if err := a.migrateLegacyAuth(ctx); err != nil {
+		return err
 	}
-	a.auth.password = mode != "oidc"
-	if mode == "password" {
-		return nil
+	_, err = a.db.ExecContext(ctx, `INSERT INTO instance_admin(id,user_id)
+  SELECT 1,id FROM users WHERE NOT EXISTS(SELECT 1 FROM instance_admin) ORDER BY id LIMIT 1
+  ON CONFLICT(id) DO NOTHING`)
+	return err
+}
+
+func discoverProvider(ctx context.Context, issuer string) (*oidc.Provider, error) {
+	endpoint, err := url.Parse(issuer)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+		return nil, errors.New("issuer must be an HTTPS URL")
 	}
-	a.auth.issuer = env("OIDC_ISSUER", "")
-	id, secret := env("OIDC_CLIENT_ID", ""), env("OIDC_CLIENT_SECRET", "")
-	if a.auth.issuer == "" || id == "" || secret == "" {
-		return errors.New("set OIDC_ISSUER, OIDC_CLIENT_ID, and OIDC_CLIENT_SECRET")
-	}
-	issuerURL, err := url.Parse(a.auth.issuer)
-	if err != nil || issuerURL.Scheme != "https" || issuerURL.Host == "" || issuerURL.User != nil {
-		return errors.New("OIDC_ISSUER must be an HTTPS URL")
-	}
-	provider, err := oidc.NewProvider(ctx, a.auth.issuer)
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	provider, err := oidc.NewProvider(ctx, issuer)
 	if err != nil {
-		return fmt.Errorf("OIDC discovery: %w", err)
+		return nil, fmt.Errorf("OIDC discovery: %w", err)
 	}
-	a.auth.verifier = provider.Verifier(&oidc.Config{ClientID: id})
-	a.auth.oauth = oauth2.Config{
-		ClientID: id, ClientSecret: secret, Endpoint: provider.Endpoint(),
-		RedirectURL: a.auth.origin + "/api/auth/oidc/callback", Scopes: []string{oidc.ScopeOpenID, "profile"},
+	var claims struct {
+		Keys string `json:"jwks_uri"`
 	}
-	return nil
+	if err := provider.Claims(&claims); err != nil {
+		return nil, err
+	}
+	config := provider.Endpoint()
+	for _, raw := range []string{config.AuthURL, config.TokenURL, claims.Keys} {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return nil, errors.New("provider endpoints must use HTTPS")
+		}
+	}
+	return provider, nil
+}
+
+func (a *app) oauthConfig(s loginSettings, provider *oidc.Provider) oauth2.Config {
+	return oauth2.Config{
+		ClientID: s.ClientID, ClientSecret: s.Secret, Endpoint: provider.Endpoint(),
+		RedirectURL: a.auth.origin + oidcCallback, Scopes: []string{oidc.ScopeOpenID, "profile"},
+	}
 }
 
 func randomToken() (string, error) {
@@ -144,8 +159,10 @@ func (a *app) cookie(w http.ResponseWriter, name, value string, age int) {
 }
 
 type account struct {
-	ID       int64  `json:"id"`
-	Username string `json:"username"`
+	ID          int64  `json:"id"`
+	Username    string `json:"username"`
+	Admin       bool   `json:"admin"`
+	HasPassword bool   `json:"hasPassword"`
 }
 
 func (a *app) currentUser(r *http.Request) (account, error) {
@@ -154,12 +171,26 @@ func (a *app) currentUser(r *http.Request) (account, error) {
 	if err != nil {
 		return user, sql.ErrNoRows
 	}
-	err = a.db.QueryRowContext(r.Context(), `SELECT users.id, username FROM sessions JOIN users ON users.id=sessions.user_id WHERE token=? AND expires>?`,
-		tokenHash(cookie.Value), time.Now().Unix()).Scan(&user.ID, &user.Username)
+	err = a.db.QueryRowContext(r.Context(), `SELECT users.id, username, EXISTS(SELECT 1 FROM instance_admin WHERE user_id=users.id), users.password IS NOT NULL FROM sessions JOIN users ON users.id=sessions.user_id WHERE token=? AND expires>?`,
+		tokenHash(cookie.Value), time.Now().Unix()).Scan(&user.ID, &user.Username, &user.Admin, &user.HasPassword)
 	return user, err
 }
 
-func (a *app) newSession(w http.ResponseWriter, r *http.Request, id int64) error {
+func checkLoginRevision(tx *sql.Tx, expected int64) error {
+	if expected < 0 {
+		return nil
+	}
+	var current int64
+	if err := tx.QueryRow(`SELECT COALESCE((SELECT revision FROM login_settings WHERE id=1),0)`).Scan(&current); err != nil {
+		return err
+	}
+	if current != expected {
+		return errLoginSettingsChanged
+	}
+	return nil
+}
+
+func (a *app) newSession(w http.ResponseWriter, r *http.Request, id, revision int64) error {
 	token, err := randomToken()
 	if err != nil {
 		return err
@@ -169,6 +200,9 @@ func (a *app) newSession(w http.ResponseWriter, r *http.Request, id int64) error
 		return err
 	}
 	defer tx.Rollback()
+	if err := checkLoginRevision(tx, revision); err != nil {
+		return err
+	}
 	oldToken := ""
 	if old, err := r.Cookie(sessionCookie); err == nil {
 		oldToken = tokenHash(old.Value)
@@ -179,6 +213,9 @@ func (a *app) newSession(w http.ResponseWriter, r *http.Request, id int64) error
 	}
 	age := 7 * 24 * time.Hour
 	if _, err := tx.Exec(`INSERT INTO sessions VALUES (?,?,?)`, tokenHash(token), id, now.Add(age).Unix()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO instance_admin(id,user_id) VALUES (1,?) ON CONFLICT(id) DO NOTHING`, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -198,7 +235,19 @@ func (a *app) registerAuth(mux *http.ServeMux) {
 			serverError(w, err)
 			return
 		}
-		reply(w, 200, map[string]any{"user": active, "password": a.auth.password, "oidc": a.auth.verifier != nil})
+		s, err := a.settings(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		var setup bool
+		if active == nil {
+			if err := a.db.QueryRowContext(r.Context(), `SELECT NOT EXISTS(SELECT 1 FROM users)`).Scan(&setup); err != nil {
+				serverError(w, err)
+				return
+			}
+		}
+		reply(w, 200, map[string]any{"user": active, "password": s.Password, "oidc": s.Enabled, "providerName": s.Name, "setup": setup})
 	})
 	mux.HandleFunc("POST /api/auth/login", a.loginPassword)
 	mux.HandleFunc("POST /api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -213,11 +262,16 @@ func (a *app) registerAuth(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/auth/oidc", a.startOIDC)
 	mux.HandleFunc("POST /api/auth/oidc/link", a.startLink)
-	mux.HandleFunc("GET /api/auth/oidc/callback", a.finishOIDC)
+	mux.HandleFunc("GET "+oidcCallback, a.finishOIDC)
 }
 
 func (a *app) loginPassword(w http.ResponseWriter, r *http.Request) {
-	if !a.auth.password {
+	s, err := a.settings(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !s.Password {
 		problem(w, 404, "Password sign-in is disabled")
 		return
 	}
@@ -235,7 +289,7 @@ func (a *app) loginPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	var id int64
 	var hash sql.NullString
-	err := a.db.QueryRowContext(r.Context(), `SELECT id,password FROM users WHERE username=?`, input.Username).Scan(&id, &hash)
+	err = a.db.QueryRowContext(r.Context(), `SELECT id,password FROM users WHERE username=?`, input.Username).Scan(&id, &hash)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		serverError(w, err)
 		return
@@ -244,7 +298,10 @@ func (a *app) loginPassword(w http.ResponseWriter, r *http.Request) {
 		problem(w, 401, "Incorrect username or password")
 		return
 	}
-	if err := a.newSession(w, r, id); err != nil {
+	if err := a.newSession(w, r, id, s.Revision); errors.Is(err, errLoginSettingsChanged) {
+		problem(w, 409, "Sign-in settings changed. Reload and try again.")
+		return
+	} else if err != nil {
 		serverError(w, err)
 		return
 	}
@@ -252,13 +309,18 @@ func (a *app) loginPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) startOIDC(w http.ResponseWriter, r *http.Request) {
-	if a.auth.verifier == nil {
+	s, err := a.settings(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !s.Enabled {
 		problem(w, 404, "authentik sign-in is disabled")
 		return
 	}
-	destination, err := a.oidcDestination(w, "")
+	destination, err := a.oidcDestination(w, r, s, "")
 	if err != nil {
-		serverError(w, err)
+		problem(w, 502, "Could not start OIDC sign-in. Check the provider settings.")
 		return
 	}
 	http.Redirect(w, r, destination, http.StatusFound)
@@ -273,7 +335,12 @@ func (a *app) allowPasswordAttempt(r *http.Request) bool {
 }
 
 func (a *app) startLink(w http.ResponseWriter, r *http.Request) {
-	if !a.auth.password || a.auth.verifier == nil {
+	s, err := a.settings(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !s.Password || !s.Enabled {
 		problem(w, 404, "Account linking is disabled")
 		return
 	}
@@ -308,15 +375,20 @@ func (a *app) startLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cookie, _ := r.Cookie(sessionCookie)
-	destination, err := a.oidcDestination(w, tokenHash(cookie.Value))
+	destination, err := a.oidcDestination(w, r, s, tokenHash(cookie.Value))
 	if err != nil {
-		serverError(w, err)
+		problem(w, 502, "Could not start OIDC sign-in. Check the provider settings.")
 		return
 	}
 	reply(w, 200, map[string]string{"url": destination})
 }
 
-func (a *app) oidcDestination(w http.ResponseWriter, session string) (string, error) {
+func (a *app) oidcDestination(w http.ResponseWriter, r *http.Request, s loginSettings, session string) (string, error) {
+	provider, err := discoverProvider(r.Context(), s.Issuer)
+	if err != nil {
+		return "", err
+	}
+	config := a.oauthConfig(s, provider)
 	state, err := randomToken()
 	if err != nil {
 		return "", err
@@ -329,16 +401,21 @@ func (a *app) oidcDestination(w http.ResponseWriter, session string) (string, er
 	if err != nil {
 		return "", err
 	}
-	a.cookie(w, loginCookie, strings.Join([]string{state, nonce, verifier, session}, "."), 600)
+	a.cookie(w, loginCookie, strings.Join([]string{state, nonce, verifier, session, strconv.FormatInt(s.Revision, 10)}, "."), 600)
 	options := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
 	if session != "" {
 		options = append(options, oauth2.SetAuthURLParam("prompt", "login"))
 	}
-	return a.auth.oauth.AuthCodeURL(state, options...), nil
+	return config.AuthCodeURL(state, options...), nil
 }
 
 func (a *app) finishOIDC(w http.ResponseWriter, r *http.Request) {
-	if a.auth.verifier == nil {
+	s, err := a.settings(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if !s.Enabled {
 		problem(w, 404, "authentik sign-in is disabled")
 		return
 	}
@@ -352,7 +429,7 @@ func (a *app) finishOIDC(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(cookie.Value, ".")
 	state, code := r.URL.Query().Get("state"), r.URL.Query().Get("code")
-	if len(parts) != 4 || state == "" || code == "" || subtle.ConstantTimeCompare([]byte(parts[0]), []byte(state)) != 1 {
+	if len(parts) != 5 || parts[4] != strconv.FormatInt(s.Revision, 10) || state == "" || code == "" || subtle.ConstantTimeCompare([]byte(parts[0]), []byte(state)) != 1 {
 		redirectError()
 		return
 	}
@@ -370,15 +447,21 @@ func (a *app) finishOIDC(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	token, err := a.auth.oauth.Exchange(ctx, code, oauth2.VerifierOption(parts[2]))
+	provider, err := discoverProvider(ctx, s.Issuer)
+	if err != nil {
+		redirectError()
+		return
+	}
+	config := a.oauthConfig(s, provider)
+	token, err := config.Exchange(ctx, code, oauth2.VerifierOption(parts[2]))
 	if err != nil {
 		redirectError()
 		return
 	}
 	raw, _ := token.Extra("id_token").(string)
-	identity, err := a.auth.verifier.Verify(ctx, raw)
+	identity, err := provider.Verifier(&oidc.Config{ClientID: s.ClientID}).Verify(ctx, raw)
 	if err != nil || identity.Nonce != parts[1] || identity.Subject == "" {
 		redirectError()
 		return
@@ -392,9 +475,11 @@ func (a *app) finishOIDC(w http.ResponseWriter, r *http.Request) {
 	}
 	if linkUser.ID != 0 {
 		var id int64
-		err := a.db.QueryRowContext(ctx, `INSERT INTO identities(issuer,subject,user_id) VALUES (?,?,?)
+		err := a.db.QueryRowContext(ctx, `INSERT INTO identities(issuer,subject,user_id)
+   SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM login_settings WHERE id=1 AND revision=?)
+   AND EXISTS(SELECT 1 FROM sessions WHERE token=? AND user_id=? AND expires>?)
    ON CONFLICT(issuer,subject) DO UPDATE SET user_id=excluded.user_id WHERE identities.user_id=excluded.user_id
-   RETURNING user_id`, identity.Issuer, identity.Subject, linkUser.ID).Scan(&id)
+   RETURNING user_id`, identity.Issuer, identity.Subject, linkUser.ID, s.Revision, parts[3], linkUser.ID, time.Now().Unix()).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			redirectError()
 			return
@@ -406,24 +491,34 @@ func (a *app) finishOIDC(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?link=ok", http.StatusSeeOther)
 		return
 	}
-	id, err := a.oidcAccount(ctx, identity.Issuer, identity.Subject, profile.Username)
+	id, err := a.oidcAccount(ctx, s, identity.Issuer, identity.Subject, profile.Username)
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, errLoginSettingsChanged) {
+		redirectError()
+		return
+	}
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	if err := a.newSession(w, r, id); err != nil {
+	if err := a.newSession(w, r, id, s.Revision); errors.Is(err, errLoginSettingsChanged) {
+		redirectError()
+		return
+	} else if err != nil {
 		serverError(w, err)
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (a *app) oidcAccount(ctx context.Context, issuer, subject, preferred string) (int64, error) {
+func (a *app) oidcAccount(ctx context.Context, s loginSettings, issuer, subject, preferred string) (int64, error) {
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+	if err := checkLoginRevision(tx, s.Revision); err != nil {
+		return 0, err
+	}
 	var id int64
 	err = tx.QueryRow(`SELECT user_id FROM identities WHERE issuer=? AND subject=?`, issuer, subject).Scan(&id)
 	if err == nil {
@@ -431,6 +526,9 @@ func (a *app) oidcAccount(ctx context.Context, issuer, subject, preferred string
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
+	}
+	if !s.AutoRegister {
+		return 0, sql.ErrNoRows
 	}
 	if !usernamePattern.MatchString(preferred) {
 		preferred = "gift-user"

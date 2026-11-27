@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -32,7 +33,7 @@ func testApp(t *testing.T) *app {
 	if _, err := db.Exec(schema); err != nil {
 		t.Fatal(err)
 	}
-	return &app{db: db, auth: authConfig{origin: "https://gifts.test", password: true, secure: true}}
+	return &app{db: db, auth: authConfig{origin: "https://gifts.test", secure: true}}
 }
 
 func request(t *testing.T, h http.Handler, method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
@@ -162,25 +163,33 @@ func TestOIDCSignInAndLink(t *testing.T) {
 	defer provider.Close()
 	issuer := provider.URL
 	t.Setenv("PUBLIC_ORIGIN", "https://gifts.test")
-	t.Setenv("AUTH_MODE", "both")
-	t.Setenv("OIDC_ISSUER", issuer)
-	t.Setenv("OIDC_CLIENT_ID", "test-client")
-	t.Setenv("OIDC_CLIENT_SECRET", "test-secret")
-	if err := a.configureAuth(oidc.ClientContext(context.Background(), provider.Client())); err != nil {
+	t.Setenv("AUTH_MODE", "")
+	if err := a.configureAuth(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	handler := a.handler(t.TempDir())
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(w, r.WithContext(oidc.ClientContext(r.Context(), provider.Client())))
 	})
-	hash, err := passwordHash("test password 123")
-	if err != nil {
-		t.Fatal(err)
+	request(t, h, "GET", "/api/admin/login", "", nil, 401)
+	setupInfo := request(t, h, "GET", "/api/auth/session", "", nil, 200)
+	if !strings.Contains(setupInfo.Body.String(), `"setup":true`) {
+		t.Fatal(setupInfo.Body.String())
 	}
-	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?)`, hash); err != nil {
-		t.Fatal(err)
+	local := sessionFrom(t, request(t, h, "POST", "/api/auth/setup", `{"username":"alice","password":"test password 123"}`, nil, 204))
+	request(t, h, "POST", "/api/auth/setup", `{"username":"extra","password":"test password 123"}`, nil, 409)
+	request(t, h, "POST", "/api/admin/users", `{"username":"bob","password":"test password 123"}`, local, 204)
+	bob := sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"bob","password":"test password 123"}`, nil, 204))
+	request(t, h, "GET", "/api/admin/login", "", bob, 403)
+	request(t, h, "PUT", "/api/admin/login", "{}", bob, 403)
+	request(t, h, "POST", "/api/admin/login/test", `{"issuer":"`+issuer+`"}`, local, 204)
+	request(t, h, "PUT", "/api/admin/login", `{"revision":0,"password":true,"enabled":true,"autoRegister":true,"name":"Family SSO",
+  "issuer":"`+issuer+`","clientId":"test-client","clientSecret":"test-secret"}`, local, 204)
+	configured := request(t, h, "GET", "/api/admin/login", "", local, 200)
+	if strings.Contains(configured.Body.String(), "test-secret") || !strings.Contains(configured.Body.String(), `"hasSecret":true`) {
+		t.Fatal("client secret must not be returned")
 	}
-	local := sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"alice","password":"test password 123"}`, nil, 204))
+	request(t, h, "PUT", "/api/admin/login", `{"revision":0}`, local, 409)
 	link := request(t, h, "POST", "/api/auth/oidc/link", `{"password":"test password 123"}`, local, 200)
 	var destination struct{ URL string }
 	if err := json.Unmarshal(link.Body.Bytes(), &destination); err != nil {
@@ -231,5 +240,46 @@ func TestOIDCSignInAndLink(t *testing.T) {
 	start := request(t, h, "GET", "/api/auth/oidc", "", nil, 302)
 	if got := callback(start, start.Header().Get("Location"), nil); got != "/" {
 		t.Fatalf("OIDC sign-in: %s", got)
+	}
+	request(t, h, "PUT", "/api/admin/login", `{"revision":1,"password":false,"enabled":true,"autoRegister":false,"name":"Family SSO",
+  "issuer":"`+issuer+`","clientId":"test-client"}`, local, 204)
+	request(t, h, "POST", "/api/auth/login", `{"username":"alice","password":"test password 123"}`, nil, 404)
+	saved, err := a.settings(context.Background())
+	if err != nil || saved.Password || saved.AutoRegister || saved.Secret != "test-secret" {
+		t.Fatalf("incorrect persisted settings: %v", err)
+	}
+	start = request(t, h, "GET", "/api/auth/oidc", "", nil, 302)
+	if got := callback(start, start.Header().Get("Location"), nil); got != "/" {
+		t.Fatalf("linked user cannot sign in with auto-registration disabled: %s", got)
+	}
+	if _, err := a.oidcAccount(context.Background(), saved, issuer, "new-subject", "another"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("auto-registration should be disabled: %v", err)
+	}
+
+}
+
+func TestExistingInstallKeepsFirstAccountAsAdmin(t *testing.T) {
+	a := testApp(t)
+	if _, err := a.db.Exec(`INSERT INTO users(username) VALUES ('owner'),('member')`); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AUTH_MODE", "both")
+	t.Setenv("OIDC_ISSUER", "https://sso.example.test")
+	t.Setenv("OIDC_CLIENT_ID", "legacy-client")
+	t.Setenv("OIDC_CLIENT_SECRET", "legacy-secret")
+	if err := a.configureAuth(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var owner string
+	if err := a.db.QueryRow(`SELECT username FROM instance_admin JOIN users ON users.id=instance_admin.user_id`).Scan(&owner); err != nil || owner != "owner" {
+		t.Fatalf("unexpected upgraded administrator %q: %v", owner, err)
+	}
+	t.Setenv("OIDC_CLIENT_SECRET", "different-secret")
+	if err := a.configureAuth(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := a.settings(context.Background())
+	if err != nil || settings.Secret != "legacy-secret" || !settings.Enabled || !settings.Password {
+		t.Fatalf("existing settings were not preserved: %v", err)
 	}
 }

@@ -5,8 +5,12 @@ import { bootstrapApplication } from '@angular/platform-browser';
 
 type Role = 'owner' | 'viewer' | 'editor';
 type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Unspecified';
-interface Account { id: number; username: string }
-interface Session { user: Account | null; password: boolean; oidc: boolean }
+interface Account { id: number; username: string; admin: boolean; hasPassword: boolean }
+interface Session { user: Account | null; password: boolean; oidc: boolean; providerName: string; setup: boolean }
+interface LoginSettings {
+  revision: number; password: boolean; enabled: boolean; autoRegister: boolean;
+  name: string; issuer: string; clientId: string; hasSecret: boolean; callbackUrl: string;
+}
 interface Group { id: number; name: string }
 interface GiftList { id: number; groupId: number; group: string; owner: string; year: number; role: Role }
 interface GiftDetails {
@@ -46,6 +50,8 @@ class App implements OnInit {
   readonly statuses: GiftStatus[] = ['Idea', 'Purchased', 'Wrapped', 'Unspecified'];
   session?: Session;
   linkPassword = '';
+  loginSettings?: LoginSettings;
+  clientSecret = '';
   linking = false;
   error = '';
   notice = '';
@@ -75,9 +81,9 @@ class App implements OnInit {
     await this.act(async () => {
       await this.loadSession();
       const params = new URLSearchParams(location.search);
-      if (params.get('signin') === 'failed') this.error = 'authentik sign-in failed. Please try again.';
-      if (params.get('link') === 'failed') this.error = 'The authentik account could not be linked. It may already be linked to a different app account.';
-      if (params.get('link') === 'ok') this.notice = 'Your authentik account is linked.';
+      if (params.get('signin') === 'failed') this.error = 'SSO sign-in failed. Please try again.';
+      if (params.get('link') === 'failed') this.error = 'The SSO account could not be linked. It may already be linked to a different app account.';
+      if (params.get('link') === 'ok') this.notice = 'Your SSO account is linked.';
       if (location.search) history.replaceState(null, '', location.pathname);
     });
   }
@@ -112,6 +118,62 @@ class App implements OnInit {
     });
   }
 
+  setup(username: string, password: string) {
+    return this.act(async () => {
+      try {
+        await api('/auth/setup', 'POST', { username, password });
+      } catch (error) {
+        if (error instanceof RequestError && error.status === 409) await this.loadSession();
+        throw error;
+      }
+      await this.loadSession();
+    });
+  }
+
+  openAdmin() {
+    return this.act(async () => {
+      this.loginSettings = await api<LoginSettings>('/admin/login');
+      this.clientSecret = '';
+      this.linking = false;
+    });
+  }
+
+  closeAdmin() {
+    this.loginSettings = undefined;
+    this.clientSecret = '';
+  }
+
+  saveAdmin() {
+    const settings = this.loginSettings;
+    if (!settings) return;
+    return this.act(async () => {
+      const { revision, password, enabled, autoRegister, name, issuer, clientId } = settings;
+      await api('/admin/login', 'PUT', { revision, password, enabled, autoRegister, name, issuer, clientId,
+        clientSecret: this.clientSecret });
+      this.clientSecret = '';
+      this.session = await api<Session>('/auth/session');
+      this.loginSettings = await api<LoginSettings>('/admin/login');
+      this.notice = 'Sign-in settings saved.';
+    });
+  }
+
+  testProvider() {
+    const issuer = this.loginSettings?.issuer;
+    if (!issuer) return;
+    return this.act(async () => {
+      await api('/admin/login/test', 'POST', { issuer });
+      this.notice = 'OIDC discovery succeeded.';
+    });
+  }
+
+  createUser(form: HTMLFormElement, username: string, password: string) {
+    return this.act(async () => {
+      await api('/admin/users', 'POST', { username, password });
+      form.reset();
+      this.notice = 'User created.';
+    });
+  }
+
   logout() {
     return this.act(async () => {
       await api('/auth/logout', 'POST');
@@ -129,6 +191,7 @@ class App implements OnInit {
   }
 
   private clearData() {
+    this.closeAdmin();
     this.lists = [];
     this.groups = [];
     this.recipients = [];

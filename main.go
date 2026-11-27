@@ -87,6 +87,10 @@ func run() error {
 			if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE username=?)`, args[1]); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(`UPDATE login_settings SET password_enabled=1,revision=revision+1
+    WHERE id=1 AND password_enabled=0 AND EXISTS(SELECT 1 FROM instance_admin JOIN users ON users.id=instance_admin.user_id WHERE username=?)`, args[1]); err != nil {
+				return err
+			}
 			return tx.Commit()
 		case "import":
 			return a.importCommand(args[1:])
@@ -115,6 +119,7 @@ func run() error {
 func (a *app) handler(root string) http.Handler {
 	mux := http.NewServeMux()
 	a.registerAuth(mux)
+	a.registerAdmin(mux)
 	a.registerAPI(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { problem(w, 404, "Endpoint not found") })
 	mux.Handle("/", http.FileServer(http.Dir(root)))

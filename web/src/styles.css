@@ -114,3 +114,7 @@ aside .muted { font-size: .88rem; }
   .stats div { padding-inline: .4rem; }
   .compare-gift { flex-wrap: wrap; }
 }
+.settings-heading { margin-top: 1.65rem; }
+.admin-panel { max-width: 760px; }
+.checkbox { display: flex; align-items: center; gap: .55rem; }
+.checkbox input { width: auto; }

@@ -10,37 +10,23 @@ Requires Node.js 22, Go 1.26 or later, and a C compiler for SQLite (Xcode Comman
 npm --prefix web ci
 npm --prefix web run build
 go build -o christmas .
-./christmas user alice
+./christmas
 ```
 
-Type a password of at least 12 bytes into standard input and end input with Ctrl+D. Use the same command for additional local users or to reset a password. To enter it without terminal echo in zsh:
+Open <http://127.0.0.1:8080> and create the first account. This account is the administrator. Complete this step before granting others access to the site. The administrator can create additional password users in **Admin settings**. For administrator password recovery, run `./christmas user YOUR_USERNAME` and supply a new password of at least 12 bytes on standard input. It also restores password sign-in for the administrator if it was disabled.
 
-```zsh
-read -rs 'gift_password?Password: '
-printf '\n'
-printf '%s' "$gift_password" | ./christmas user alice
-unset gift_password
-```
+SQLite data defaults to `christmas.db`. Set `DATABASE_PATH` to use a different file, `ADDR` to change the listening address, or `WEB_DIR` to override the Angular build directory.
 
-Run `./christmas` and open <http://127.0.0.1:8080>. The Angular build and API share the same origin. SQLite data defaults to `christmas.db`. Set `DATABASE_PATH` to use a different file.
+## Configure authentik or another OIDC provider
 
-## authentik sign-in
+1. Set `PUBLIC_ORIGIN` to the HTTPS URL of the app, such as `https://xmas.dbluee.net`, and place an HTTPS reverse proxy in front of Go.
+2. Sign in as administrator and open **Admin settings**. Copy the displayed redirect URI into a confidential OAuth2/OpenID provider in authentik. Enable authorization-code flow and the `openid` and `profile` scopes.
+3. Enter the provider's issuer URL, client ID, and client secret in **Admin settings**. Test the discovery connection, enable OIDC, and save. A blank secret retains the saved credential when the issuer and client ID are unchanged.
+4. To run with OIDC only, keep password login on until you use **Link authentik** to link the administrator's existing account. Verify it works, then turn off password login in **Admin settings**.
 
-Create an OAuth2/OpenID provider in authentik with a **confidential** client, the provider-specific issuer, and permission for the accounts that should be able to sign in. Enable authorization-code flow and the `openid` and `profile` scopes. Register the exact redirect URI `https://gifts.example.com/api/auth/oidc/callback`, substituting the app's URL.
+Enable automatic account creation if authentik users permitted by your provider should receive their own app accounts. Otherwise, users can link an existing password account while both methods are enabled. App usernames are shown in the header for sharing. The admin role only grants access to instance settings and account creation. Gift lists still use their owner and sharing permissions.
 
-Set these environment variables for the Go service:
-
-| Variable | Value |
-| --- | --- |
-| `AUTH_MODE` | `password` (default), `oidc`, or `both` |
-| `PUBLIC_ORIGIN` | App URL, e.g. `https://gifts.example.com`. Defaults to `http://127.0.0.1:8080`. |
-| `OIDC_ISSUER` | Issuer from authentik, typically `https://auth.example.com/application/o/gifts/` |
-| `OIDC_CLIENT_ID` | authentik client ID |
-| `OIDC_CLIENT_SECRET` | authentik client secret |
-| `ADDR` | Listen address for Go, default `127.0.0.1:8080` |
-| `WEB_DIR` | Optional Angular build directory override |
-
-Put an HTTPS reverse proxy in front of Go for a remote deployment. Users who sign in through authentik get an app username on first sign-in. They can find it in the header and give it to a list owner. In `both` mode, local users can sign in with their password and select **Link authentik** to use either login method for that account. Existing accounts stay separate if their usernames collide. Signing out ends the app session.
+Existing databases keep their first-created account as administrator. Deployments that previously set OAuth environment variables have them imported into SQLite on the first upgrade. Remove `AUTH_MODE` and the `OIDC_*` variables after upgrading and manage sign-in from **Admin settings**. Keep `PUBLIC_ORIGIN` set to the public URL.
 
 ## Import the spreadsheets
 
@@ -56,14 +42,26 @@ After reviewing the report, repeat each desired command with `-owner alice -comm
 
 The 2026 workbook’s Sanders tab repeats the 2025 gift entries. If that tab is a carryover, use `-sheet Kids` for the 2026 import.
 
-## Container image
+## Deploy with Portainer
 
-GitHub Actions publishes `linux/amd64` images to `ghcr.io/dodgerbluee/christmas-tracker`. Pushing a version tag such as `v0.1.0` publishes `0.1.0`. Running **Build and Push Docker Image** manually on a branch publishes a `sha-<commit>` tag.
+GitHub Actions publishes `linux/amd64` images to `ghcr.io/dodgerbluee/christmas-tracker`. Pushing a version tag such as `v0.2.0` publishes `0.2.0`. Running **Build and Push Docker Image** manually on a branch publishes a `sha-<commit>` tag.
 
-```sh
-docker volume create christmas-data
-docker run --rm -i -v christmas-data:/data ghcr.io/dodgerbluee/christmas-tracker:0.1.0 user alice
-docker run --rm -p 127.0.0.1:8080:8080 -v christmas-data:/data ghcr.io/dodgerbluee/christmas-tracker:0.1.0
+Set the stack's `PUBLIC_ORIGIN` to your HTTPS app URL and point your reverse proxy at the Docker host on port 8080.
+
+```yaml
+services:
+  christmas-tracker:
+    image: ghcr.io/dodgerbluee/christmas-tracker:0.2.0
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to your HTTPS URL}"
+    volumes:
+      - christmas-data:/data
+
+volumes:
+  christmas-data:
 ```
 
-For authentik, pass the environment variables listed above to the container. To import an Excel file, mount it read-only into a one-off container alongside the same data volume and pass the container path to the `import` command.
+Keep the same volume when upgrading to retain users, gift lists, and sign-in settings. To import Excel, mount the file read-only into a one-off container alongside the same data volume and pass the container path to the `import` command.

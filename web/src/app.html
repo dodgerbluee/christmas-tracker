@@ -4,8 +4,11 @@
     @if (session?.user; as user) {
       <div class="account">
         <span>{{ user.username }}</span>
-        @if (session?.oidc && session?.password) {
-          <button class="quiet" [disabled]="busy" (click)="linking = !linking">Link authentik</button>
+        @if (user.admin) {
+          <button class="quiet" [disabled]="busy" (click)="loginSettings ? closeAdmin() : openAdmin()">Admin settings</button>
+        }
+        @if (session?.oidc && session?.password && user.hasPassword) {
+          <button class="quiet" [disabled]="busy" (click)="closeAdmin(); linking = !linking">Link {{ session?.providerName }}</button>
         }
         <button class="quiet" [disabled]="busy" (click)="logout()">Sign out</button>
       </div>
@@ -21,24 +24,67 @@
     @else { <button class="secondary" (click)="ngOnInit()">Retry</button> }
   } @else if (!session.user) {
     <section class="login panel">
-      <h1>Sign in</h1>
-      @if (session.password) {
+      @if (session.setup) {
+        <h1>Create administrator account</h1>
+        <form ngNoForm (submit)="$event.preventDefault(); setup(setupUser.value, setupPassword.value)">
+          <label>Username <input #setupUser name="username" autocomplete="username" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,39}" required></label>
+          <label>Password <input #setupPassword name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+          <button class="primary" [disabled]="busy">Create account</button>
+        </form>
+      } @else {
+        <h1>Sign in</h1>
+      }
+      @if (session.password && !session.setup) {
         <form ngNoForm (submit)="$event.preventDefault(); login(loginUser.value, loginPassword.value)">
           <label>Username <input #loginUser name="username" autocomplete="username" required></label>
           <label>Password <input #loginPassword name="password" type="password" autocomplete="current-password" required></label>
           <button class="primary" [disabled]="busy">Sign in</button>
         </form>
       }
-      @if (session.oidc) { <a class="button secondary" href="/api/auth/oidc">Continue with authentik</a> }
+      @if (session.oidc) { <a class="button secondary" href="/api/auth/oidc">Continue with {{ session.providerName }}</a> }
     </section>
+  } @else if (loginSettings) {
+    @let settings = loginSettings;
+    <div class="heading settings-heading"><h1>Admin settings</h1></div>
+    <section class="panel form-panel admin-panel">
+      <h2>Sign-in methods</h2>
+      <form (ngSubmit)="saveAdmin()">
+        <label class="checkbox"><input type="checkbox" name="password" [(ngModel)]="settings.password" [disabled]="busy"> Enable username and password</label>
+        <label class="checkbox"><input type="checkbox" name="enabled" [(ngModel)]="settings.enabled" [disabled]="busy"> Enable OIDC single sign-on</label>
+        <div class="fields">
+          <label>Provider name <input name="providerName" [(ngModel)]="settings.name" maxlength="80" [disabled]="busy"></label>
+          <label>Issuer URL <input name="issuer" type="url" [(ngModel)]="settings.issuer" maxlength="2000" [required]="settings.enabled" [disabled]="busy"></label>
+          <label>Client ID <input name="clientId" [(ngModel)]="settings.clientId" maxlength="1000" [required]="settings.enabled" [disabled]="busy"></label>
+          <label>Client secret <input name="clientSecret" type="password" [(ngModel)]="clientSecret" maxlength="4000" [placeholder]="settings.hasSecret ? 'Leave blank to keep the saved secret' : ''" autocomplete="new-password" [disabled]="busy"></label>
+        </div>
+        <label>Redirect URI <input [value]="settings.callbackUrl" readonly></label>
+        <label class="checkbox"><input type="checkbox" name="autoRegister" [(ngModel)]="settings.autoRegister" [disabled]="busy"> Create app accounts on first OIDC sign-in</label>
+        <div class="actions">
+          <button class="primary" [disabled]="busy">Save sign-in settings</button>
+          <button type="button" class="secondary" [disabled]="busy || !settings.issuer.trim()" (click)="testProvider()">Test connection</button>
+        </div>
+      </form>
+    </section>
+    @if (session.password) {
+      <section class="panel form-panel admin-panel">
+        <h2>Create a password user</h2>
+        <form #newUserForm ngNoForm (submit)="$event.preventDefault(); createUser(newUserForm, newUsername.value, newPassword.value)">
+          <div class="fields">
+            <label>Username <input #newUsername name="username" autocomplete="off" maxlength="40" required></label>
+            <label>Password <input #newPassword name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+          </div>
+          <div><button class="primary" [disabled]="busy">Create user</button></div>
+        </form>
+      </section>
+    }
   } @else {
     @if (linking) {
       <section class="panel form-panel">
-        <h2>Link authentik</h2>
+        <h2>Link {{ session.providerName }}</h2>
         <form (ngSubmit)="linkOIDC()">
           <label>Confirm your app password <input name="linkPassword" type="password" [(ngModel)]="linkPassword" autocomplete="current-password" required></label>
           <div class="actions">
-            <button class="primary" [disabled]="busy || !linkPassword">Continue to authentik</button>
+            <button class="primary" [disabled]="busy || !linkPassword">Continue to {{ session.providerName }}</button>
             <button type="button" class="secondary" (click)="linking = false; linkPassword = ''">Cancel</button>
           </div>
         </form>
