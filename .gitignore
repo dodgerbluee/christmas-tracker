@@ -1,0 +1,10 @@
+.DS_Store
+~$*.xlsx
+*.db
+*.db-*
+.env
+/web/node_modules/
+/web/dist/
+/christmas
+/web/.angular/
+*.xlsx

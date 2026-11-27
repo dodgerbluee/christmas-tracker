@@ -1,0 +1,62 @@
+CREATE TABLE IF NOT EXISTS users (
+ id INTEGER PRIMARY KEY,
+ username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+ password TEXT
+);
+CREATE TABLE IF NOT EXISTS identities (
+ issuer TEXT NOT NULL,
+ subject TEXT NOT NULL,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ PRIMARY KEY (issuer, subject)
+);
+CREATE TABLE IF NOT EXISTS sessions (
+ token TEXT PRIMARY KEY,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS groups (
+ id INTEGER PRIMARY KEY,
+ owner INTEGER NOT NULL REFERENCES users(id),
+ name TEXT NOT NULL COLLATE NOCASE,
+ UNIQUE (owner, name),
+ UNIQUE (id, owner)
+);
+CREATE TABLE IF NOT EXISTS lists (
+ id INTEGER PRIMARY KEY,
+ group_id INTEGER NOT NULL,
+ owner INTEGER NOT NULL,
+ year INTEGER NOT NULL CHECK (year BETWEEN 1900 AND 9999),
+ UNIQUE (group_id, year),
+ UNIQUE (id, owner),
+ FOREIGN KEY (group_id, owner) REFERENCES groups(id, owner)
+);
+CREATE TABLE IF NOT EXISTS recipients (
+ id INTEGER PRIMARY KEY,
+ owner INTEGER NOT NULL REFERENCES users(id),
+ name TEXT NOT NULL COLLATE NOCASE,
+ UNIQUE (owner, name),
+ UNIQUE (id, owner)
+);
+CREATE TABLE IF NOT EXISTS gifts (
+ id INTEGER PRIMARY KEY,
+ list_id INTEGER NOT NULL,
+ owner INTEGER NOT NULL,
+ recipient_id INTEGER NOT NULL,
+ name TEXT NOT NULL,
+ price_cents INTEGER CHECK (price_cents >= 0),
+ status TEXT NOT NULL CHECK (status IN ('Idea', 'Purchased', 'Wrapped', 'Unspecified')),
+ giver TEXT NOT NULL DEFAULT '',
+ category TEXT NOT NULL DEFAULT '',
+ notes TEXT NOT NULL DEFAULT '',
+ gift_number TEXT NOT NULL DEFAULT '',
+ source TEXT,
+ UNIQUE (list_id, source),
+ FOREIGN KEY (list_id, owner) REFERENCES lists(id, owner) ON DELETE CASCADE,
+ FOREIGN KEY (recipient_id, owner) REFERENCES recipients(id, owner)
+);
+CREATE TABLE IF NOT EXISTS shares (
+ list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ role TEXT NOT NULL CHECK (role IN ('viewer', 'editor')),
+ PRIMARY KEY (list_id, user_id)
+);

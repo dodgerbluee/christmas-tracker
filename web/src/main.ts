@@ -1,0 +1,334 @@
+import { Component, OnInit } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { bootstrapApplication } from '@angular/platform-browser';
+
+type Role = 'owner' | 'viewer' | 'editor';
+type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Unspecified';
+interface Account { id: number; username: string }
+interface Session { user: Account | null; password: boolean; oidc: boolean }
+interface Group { id: number; name: string }
+interface GiftList { id: number; groupId: number; group: string; owner: string; year: number; role: Role }
+interface GiftDetails {
+  recipient: string; name: string; priceCents: number | null; status: GiftStatus;
+  giver: string; category: string; notes: string; giftNumber: string;
+}
+interface Gift extends GiftDetails { id: number; recipientId: number }
+interface Share { username: string; role: 'viewer' | 'editor' }
+type GiftDraft = Omit<GiftDetails, 'priceCents'> & { id?: number; price: number | null };
+interface CompareYear { year: number; gifts: Gift[] }
+interface Comparison { id: number; recipient: string; years: CompareYear[] }
+
+class RequestError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+  const response = await fetch('/api' + path, {
+    method,
+    ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new RequestError(body.error || 'The request could not be completed.', response.status);
+  }
+  return response.status === 204 ? undefined as T : response.json();
+}
+
+@Component({
+  selector: 'gift-tracker',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  templateUrl: './app.html'
+})
+class App implements OnInit {
+  readonly currentYear = new Date().getFullYear();
+  readonly statuses: GiftStatus[] = ['Idea', 'Purchased', 'Wrapped', 'Unspecified'];
+  session?: Session;
+  linkPassword = '';
+  linking = false;
+  error = '';
+  notice = '';
+  busy = false;
+  tab: 'lists' | 'compare' = 'lists';
+  year = this.currentYear;
+  lists: GiftList[] = [];
+  groups: Group[] = [];
+  recipients: Group[] = [];
+  list?: GiftList;
+  gifts: Gift[] = [];
+  shares: Share[] = [];
+  sharing = false;
+  shareDraft: Share = { username: '', role: 'viewer' };
+  creating = false;
+  newGroup = '';
+  newGroupId = 0;
+  draft?: GiftDraft;
+  deleting?: Gift;
+  leftYear = this.currentYear - 1;
+  rightYear = this.currentYear;
+  compareOwner = '';
+  compareRecipient = 0;
+  comparison: Comparison[] = [];
+
+  async ngOnInit() {
+    await this.act(async () => {
+      await this.loadSession();
+      const params = new URLSearchParams(location.search);
+      if (params.get('signin') === 'failed') this.error = 'authentik sign-in failed. Please try again.';
+      if (params.get('link') === 'failed') this.error = 'The authentik account could not be linked. It may already be linked to a different app account.';
+      if (params.get('link') === 'ok') this.notice = 'Your authentik account is linked.';
+      if (location.search) history.replaceState(null, '', location.pathname);
+    });
+  }
+
+  private async loadSession() {
+    this.session = await api<Session>('/auth/session');
+    if (this.session.user) await this.refreshLists();
+  }
+
+  async act(action: () => Promise<void>) {
+    if (this.busy) return;
+    this.error = '';
+    this.notice = '';
+    this.busy = true;
+    try {
+      await action();
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 401 && this.session?.user) {
+        this.clearData();
+        this.session = { ...this.session, user: null };
+      }
+      this.error = error instanceof Error ? error.message : 'Something went wrong.';
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  login(username: string, password: string) {
+    return this.act(async () => {
+      await api('/auth/login', 'POST', { username: username.trim(), password });
+      await this.loadSession();
+    });
+  }
+
+  logout() {
+    return this.act(async () => {
+      await api('/auth/logout', 'POST');
+      this.clearData();
+      if (this.session) this.session = { ...this.session, user: null };
+    });
+  }
+
+  linkOIDC() {
+    return this.act(async () => {
+      const { url } = await api<{ url: string }>('/auth/oidc/link', 'POST', { password: this.linkPassword });
+      this.linkPassword = '';
+      location.assign(url);
+    });
+  }
+
+  private clearData() {
+    this.lists = [];
+    this.groups = [];
+    this.recipients = [];
+    this.comparison = [];
+    this.compareOwner = '';
+    this.linking = false;
+    this.linkPassword = '';
+    this.tab = 'lists';
+    this.year = this.currentYear;
+    this.list = undefined;
+    this.gifts = [];
+    this.closeEditors();
+  }
+
+  get years(): number[] {
+    return [...new Set([this.currentYear, ...this.lists.map(list => list.year)])].sort((a, b) => b - a);
+  }
+
+  get ownedLists() { return this.lists.filter(list => list.year === this.year && list.role === 'owner'); }
+  get sharedLists() { return this.lists.filter(list => list.role !== 'owner'); }
+  get owners() { return [...new Set(this.lists.map(list => list.owner))]; }
+  get canEdit() { return this.list && this.list.role !== 'viewer'; }
+
+  private async refreshLists(preferred?: number) {
+    [this.lists, this.groups, this.recipients] = await Promise.all([
+      api<GiftList[]>('/lists'), api<Group[]>('/groups'), api<Group[]>('/recipients')
+    ]);
+    const candidate = this.lists.find(list => list.id === (preferred ?? this.list?.id) && list.year === this.year)
+      ?? this.ownedLists[0] ?? this.sharedLists.find(list => list.year === this.year);
+    await this.openList(candidate);
+  }
+
+  private closeEditors() {
+    this.sharing = false;
+    this.shares = [];
+    this.shareDraft = { username: '', role: 'viewer' };
+    this.creating = false;
+    this.newGroup = '';
+    this.newGroupId = 0;
+    this.draft = undefined;
+    this.deleting = undefined;
+  }
+
+  async chooseYear(year: number) {
+    return this.act(async () => {
+      this.year = year;
+      await this.refreshLists();
+    });
+  }
+
+  selectList(list: GiftList) {
+    return this.act(async () => {
+      this.year = list.year;
+      await this.openList(list);
+    });
+  }
+
+  private async openList(list?: GiftList) {
+    this.closeEditors();
+    this.list = list;
+    this.gifts = [];
+    if (list) this.gifts = await api<Gift[]>('/lists/' + list.id + '/gifts');
+  }
+
+  createList() {
+    return this.act(async () => {
+      if (!this.newGroupId) {
+        const name = this.newGroup.trim();
+        if (!name) throw new Error('Enter a group name.');
+        const existing = this.groups.find(group => group.name.toLowerCase() === name.toLowerCase());
+        this.newGroupId = existing?.id ?? (await api<Group>('/groups', 'POST', { name })).id;
+      }
+      const newList = await api<GiftList>('/lists', 'POST', { groupId: this.newGroupId, year: this.year });
+      await this.refreshLists(newList.id);
+    });
+  }
+
+  get giftSections() {
+    const sections = new Map<number, { id: number; name: string; gifts: Gift[] }>();
+    for (const gift of this.gifts) {
+      if (!sections.has(gift.recipientId)) {
+        sections.set(gift.recipientId, { id: gift.recipientId, name: gift.recipient, gifts: [] });
+      }
+      sections.get(gift.recipientId)!.gifts.push(gift);
+    }
+    return [...sections.values()];
+  }
+
+  get recipientNames() {
+    const names = this.list?.role === 'owner' ? this.recipients.map(recipient => recipient.name) : [];
+    return [...new Set([...names, ...this.gifts.map(gift => gift.recipient)])].sort((a,b) => a.localeCompare(b));
+  }
+
+  editGift(gift?: Gift) {
+    this.deleting = undefined;
+    this.draft = gift ? {
+      id: gift.id, recipient: gift.recipient, name: gift.name, status: gift.status,
+      price: gift.priceCents === null ? null : gift.priceCents / 100,
+      giver: gift.giver, category: gift.category, notes: gift.notes, giftNumber: gift.giftNumber
+    } : { recipient: '', name: '', price: null, status: 'Idea', giver: '', category: '', notes: '', giftNumber: '' };
+    requestAnimationFrame(() => document.getElementById('gift-recipient')?.focus());
+  }
+
+  saveGift() {
+    const draft = this.draft;
+    const list = this.list;
+    if (!draft || !list) return;
+    return this.act(async () => {
+      const { id, price, ...details } = draft;
+      const cents = price === null ? null : Math.round(price * 100);
+      if (price !== null && Math.abs(price * 100 - cents!) > 0.000001) throw new Error('Enter a price with at most two decimal places.');
+      const path = '/lists/' + list.id + '/gifts';
+      await api(id ? path + '/' + id : path, id ? 'PUT' : 'POST', { ...details, priceCents: cents });
+      this.draft = undefined;
+      this.gifts = await api<Gift[]>(path);
+      this.recipients = await api<Group[]>('/recipients');
+    });
+  }
+
+  deleteGift(gift: Gift) {
+    const list = this.list;
+    if (!list) return;
+    return this.act(async () => {
+      await api('/lists/' + list.id + '/gifts/' + gift.id, 'DELETE');
+      this.gifts = this.gifts.filter(item => item.id !== gift.id);
+      this.deleting = undefined;
+      this.draft = undefined;
+    });
+  }
+
+  showSharing() {
+    const list = this.list;
+    if (!list) return;
+    if (this.sharing) { this.sharing = false; return; }
+    return this.act(async () => {
+      this.shares = await api<Share[]>('/lists/' + list.id + '/shares');
+      this.sharing = true;
+    });
+  }
+
+  saveShare() {
+    const list = this.list;
+    if (!list) return;
+    return this.act(async () => {
+      const path = '/lists/' + list.id + '/shares';
+      await api(path, 'PUT', this.shareDraft);
+      this.shares = await api<Share[]>(path);
+      this.shareDraft = { username: '', role: 'viewer' };
+      this.notice = 'Sharing updated.';
+    });
+  }
+
+  revokeShare(username: string) {
+    const list = this.list;
+    if (!list) return;
+    return this.act(async () => {
+      await api('/lists/' + list.id + '/shares/' + encodeURIComponent(username), 'DELETE');
+      this.shares = this.shares.filter(share => share.username !== username);
+      this.notice = 'Access removed.';
+    });
+  }
+
+  showComparison() {
+    this.tab = 'compare';
+    this.compareOwner ||= this.session?.user?.username ?? '';
+    return this.loadComparison();
+  }
+
+  loadComparison() {
+    this.comparison = [];
+    this.compareRecipient = 0;
+    return this.act(async () => {
+      this.lists = await api<GiftList[]>('/lists');
+      const years = [...new Set([this.leftYear, this.rightYear])];
+      const lists = this.lists.filter(list => list.owner === this.compareOwner && years.includes(list.year));
+      const batches = await Promise.all(lists.map(async list => ({
+        year: list.year,
+        gifts: await api<Gift[]>('/lists/' + list.id + '/gifts')
+      })));
+      const recipients = new Map<number, Comparison>();
+      for (const batch of batches) {
+        for (const gift of batch.gifts) {
+          if (!recipients.has(gift.recipientId)) {
+            recipients.set(gift.recipientId, {
+              id: gift.recipientId, recipient: gift.recipient,
+              years: years.map(year => ({ year, gifts: [] }))
+            });
+          }
+          recipients.get(gift.recipientId)!.years.find(year => year.year === batch.year)!.gifts.push(gift);
+        }
+      }
+      this.comparison = [...recipients.values()].sort((a,b) => a.recipient.localeCompare(b.recipient));
+    });
+  }
+
+  get comparisonYears() { return [...new Set([this.currentYear - 1, ...this.years])].sort((a,b) => b-a); }
+  get visibleComparison() { return this.comparison.filter(item => !this.compareRecipient || item.id === this.compareRecipient); }
+
+  total(gifts: Gift[]) { return gifts.reduce((total, gift) => total + (gift.priceCents ?? 0), 0) / 100; }
+  unpriced(gifts: Gift[]) { return gifts.filter(gift => gift.priceCents === null).length; }
+}
+
+bootstrapApplication(App).catch(error => console.error(error));

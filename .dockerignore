@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!go.mod
+!go.sum
+!*.go
+!schema.sql
+!web
+!web/package.json
+!web/package-lock.json
+!web/angular.json
+!web/tsconfig.json
+!web/src
+!web/src/**

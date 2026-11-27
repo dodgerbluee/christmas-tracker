@@ -1,0 +1,235 @@
+package main
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+)
+
+func testApp(t *testing.T) *app {
+	t.Helper()
+	db, err := sql.Open("sqlite3", "file:"+t.TempDir()+"/test.db?_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	return &app{db: db, auth: authConfig{origin: "https://gifts.test", password: true, secure: true}}
+}
+
+func request(t *testing.T, h http.Handler, method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("Origin", "https://gifts.test")
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != status {
+		t.Fatalf("%s %s: got %d, want %d: %s", method, path, w.Code, status, w.Body.String())
+	}
+	return w
+}
+
+func sessionFrom(t *testing.T, w *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	for _, c := range w.Result().Cookies() {
+		if c.Name == sessionCookie && c.Value != "" {
+			return c
+		}
+	}
+	t.Fatal("session cookie missing")
+	return nil
+}
+
+func TestListSharingAndPrices(t *testing.T) {
+	a := testApp(t)
+	hash, err := passwordHash("test password 123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?),('bob',?)`, hash, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	login := func(name string) *http.Cookie {
+		return sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"`+name+`","password":"test password 123"}`, nil, 204))
+	}
+	alice, bob := login("alice"), login("bob")
+	request(t, h, "POST", "/api/groups", `{"name":"Kids"}`, alice, 201)
+	request(t, h, "POST", "/api/lists", `{"groupId":1,"year":2025}`, alice, 201)
+	request(t, h, "POST", "/api/lists", `{"groupId":1,"year":2026}`, alice, 201)
+	const gifts = "/api/lists/2/gifts"
+	const shares = "/api/lists/2/shares"
+	const blank = `{"recipient":"Pat","name":"Book","priceCents":null,"status":"Idea"}`
+	const zero = `{"recipient":"Pat","name":"Craft","priceCents":0,"status":"Wrapped"}`
+	request(t, h, "GET", gifts, "", nil, 401)
+	request(t, h, "GET", gifts, "", bob, 404)
+	request(t, h, "POST", gifts, blank, alice, 204)
+	request(t, h, "PUT", shares, `{"username":"BOB","role":"viewer"}`, alice, 204)
+	request(t, h, "GET", gifts, "", bob, 200)
+	request(t, h, "GET", "/api/lists/1/gifts", "", bob, 404)
+	request(t, h, "POST", gifts, zero, bob, 403)
+	request(t, h, "GET", shares, "", bob, 403)
+	request(t, h, "PUT", shares, `{"username":"bob","role":"editor"}`, alice, 204)
+	request(t, h, "POST", gifts, zero, bob, 204)
+	request(t, h, "PUT", gifts+"/2", zero, bob, 204)
+	w := request(t, h, "GET", gifts, "", alice, 200)
+	var values []gift
+	if err := json.Unmarshal(w.Body.Bytes(), &values); err != nil {
+		t.Fatal(err)
+	}
+	if len(values) != 2 || values[0].PriceCents != nil || values[1].PriceCents == nil || *values[1].PriceCents != 0 || values[0].RecipientID != values[1].RecipientID {
+		t.Fatalf("expected blank and zero prices for the same recipient: %s", w.Body.String())
+	}
+	r := httptest.NewRequest("POST", gifts, strings.NewReader(zero))
+	r.AddCookie(bob)
+	r.Header.Set("Origin", "https://other.test")
+	csrf := httptest.NewRecorder()
+	h.ServeHTTP(csrf, r)
+	if csrf.Code != 403 {
+		t.Fatalf("cross-origin write status: %d", csrf.Code)
+	}
+	request(t, h, "DELETE", shares+"/bob", "", alice, 204)
+	request(t, h, "GET", gifts, "", bob, 404)
+	request(t, h, "DELETE", gifts+"/2", "", alice, 204)
+	request(t, h, "POST", "/api/auth/logout", "", alice, 204)
+	request(t, h, "GET", gifts, "", alice, 401)
+}
+
+func TestOIDCSignInAndLink(t *testing.T) {
+	a := testApp(t)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := base64.RawURLEncoding.EncodeToString
+	var mu sync.Mutex
+	var nonce, challenge string
+	const subject = "alice-authentik"
+	exp := time.Now().Add(time.Minute).Unix()
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		issuer := "https://" + r.Host
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			reply(w, 200, map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize",
+				"token_endpoint": issuer + "/token", "jwks_uri": issuer + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
+		case "/keys":
+			reply(w, 200, map[string]any{"keys": []any{map[string]string{"kty": "RSA", "kid": "test", "alg": "RS256",
+				"n": encode(key.N.Bytes()), "e": encode(big.NewInt(int64(key.E)).Bytes())}}})
+		case "/token":
+			mu.Lock()
+			defer mu.Unlock()
+			_ = r.ParseForm()
+			verifier := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
+			if r.Form.Get("code") != "fake-code" || encode(verifier[:]) != challenge {
+				problem(w, 400, "Invalid test exchange")
+				return
+			}
+			claims, _ := json.Marshal(map[string]any{"iss": issuer, "sub": subject, "aud": "test-client", "exp": exp,
+				"iat": time.Now().Unix(), "nonce": nonce, "preferred_username": "alice"})
+			payload := encode([]byte(`{"alg":"RS256","kid":"test"}`)) + "." + encode(claims)
+			digest := sha256.Sum256([]byte(payload))
+			signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+			if err != nil {
+				problem(w, 500, "Signing failed")
+				return
+			}
+			reply(w, 200, map[string]any{"access_token": "test", "token_type": "Bearer", "id_token": payload + "." + encode(signature)})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer provider.Close()
+	issuer := provider.URL
+	t.Setenv("PUBLIC_ORIGIN", "https://gifts.test")
+	t.Setenv("AUTH_MODE", "both")
+	t.Setenv("OIDC_ISSUER", issuer)
+	t.Setenv("OIDC_CLIENT_ID", "test-client")
+	t.Setenv("OIDC_CLIENT_SECRET", "test-secret")
+	if err := a.configureAuth(oidc.ClientContext(context.Background(), provider.Client())); err != nil {
+		t.Fatal(err)
+	}
+	handler := a.handler(t.TempDir())
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r.WithContext(oidc.ClientContext(r.Context(), provider.Client())))
+	})
+	hash, err := passwordHash("test password 123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?)`, hash); err != nil {
+		t.Fatal(err)
+	}
+	local := sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"alice","password":"test password 123"}`, nil, 204))
+	link := request(t, h, "POST", "/api/auth/oidc/link", `{"password":"test password 123"}`, local, 200)
+	var destination struct{ URL string }
+	if err := json.Unmarshal(link.Body.Bytes(), &destination); err != nil {
+		t.Fatal(err)
+	}
+
+	callback := func(w *httptest.ResponseRecorder, location string, session *http.Cookie) string {
+		t.Helper()
+		u, err := url.Parse(location)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := u.Query()
+		newNonce, newChallenge := q.Get("nonce"), q.Get("code_challenge")
+		mu.Lock()
+		nonce, challenge = newNonce, newChallenge
+		mu.Unlock()
+		if newNonce == "" || newChallenge == "" || q.Get("redirect_uri") != "https://gifts.test/api/auth/oidc/callback" {
+			t.Fatal("incorrect authorization URL")
+		}
+		r := httptest.NewRequest("GET", "/api/auth/oidc/callback?state="+url.QueryEscape(q.Get("state"))+"&code=fake-code", nil)
+		for _, c := range w.Result().Cookies() {
+			r.AddCookie(c)
+		}
+		if session != nil {
+			r.AddCookie(session)
+		}
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, r)
+		if out.Code != 303 {
+			t.Fatalf("callback returned %d: %s", out.Code, out.Body.String())
+		}
+		if out.Header().Get("Location") == "/" {
+			oidcSession := sessionFrom(t, out)
+			details := request(t, h, "GET", "/api/auth/session", "", oidcSession, 200)
+			if !strings.Contains(details.Body.String(), `"username":"alice"`) {
+				t.Fatal("OIDC signed in to the wrong account")
+			}
+		}
+		return out.Header().Get("Location")
+	}
+	if got := callback(link, destination.URL, nil); got != "/?link=failed" {
+		t.Fatalf("unbound link: %s", got)
+	}
+	if got := callback(link, destination.URL, local); got != "/?link=ok" {
+		t.Fatalf("link: %s", got)
+	}
+	start := request(t, h, "GET", "/api/auth/oidc", "", nil, 302)
+	if got := callback(start, start.Header().Get("Location"), nil); got != "/" {
+		t.Fatalf("OIDC sign-in: %s", got)
+	}
+}
