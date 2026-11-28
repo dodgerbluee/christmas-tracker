@@ -22,8 +22,9 @@ import (
 var schema string
 
 type app struct {
-	db   *sql.DB
-	auth authConfig
+	db         *sql.DB
+	auth       authConfig
+	taxLookups loginLimiter
 }
 
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$`)

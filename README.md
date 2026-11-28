@@ -67,3 +67,7 @@ volumes:
 Both named volumes and local Docker host bind mounts are supported at `/data`. The container uses `/data/christmas.db` by default and creates the database directory as needed. Like Docked, it uses the default container user and leaves mount ownership alone. For a bind mount, replace `christmas-data:/data` with `/docker/christmas-tracker:/data` and remove the top-level named volume declaration.
 
 Keep the same volume when upgrading to retain users, gift lists, and sign-in settings. To import Excel, mount the file read-only into a one-off container alongside the same data volume and pass the container path to the `import` command.
+
+## Sales tax
+
+Each user can save a U.S. ZIP and a percentage in **Settings → Sales Tax**. With an optional `TAXJAR_API_TOKEN` in the container environment, **Look up rate** fills an estimate for the ZIP. Users can enter or override the rate manually. In a gift dialog, **Add tax** rounds the estimated tax to the nearest cent and updates the price before saving. The ZIP estimate can vary from the tax for an exact address or purchase.

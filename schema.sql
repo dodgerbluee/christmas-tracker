@@ -90,3 +90,8 @@ CREATE TABLE IF NOT EXISTS account_preferences (
  theme TEXT CHECK (theme IN ('system','light','dark')),
  avatar BLOB
 );
+CREATE TABLE IF NOT EXISTS account_sales_tax (
+ user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ zip TEXT NOT NULL DEFAULT '',
+ rate_ppm INTEGER CHECK (rate_ppm BETWEEN 0 AND 1000000)
+);

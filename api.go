@@ -91,6 +91,9 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 		})
 	}
 	auth("GET /api/account/preferences", a.accountPreferences)
+	auth("GET /api/account/tax", a.taxPreferences)
+	auth("PUT /api/account/tax", a.saveTaxPreferences)
+	auth("POST /api/account/tax/lookup", a.lookupTaxRate)
 	auth("PUT /api/account/theme", a.updateTheme)
 	auth("GET /api/account/avatar", a.accountAvatar)
 	auth("PUT /api/account/avatar", a.updateAvatar)

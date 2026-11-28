@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -372,4 +373,60 @@ func TestGiftOrderIsScopedAndPersists(t *testing.T) {
 	request(t, h, "PUT", list+"/6/order", `{"targetId":4}`, alice, 204)
 	request(t, h, "PUT", list+"/3", `{"recipient":"Jamie","name":"Puzzle","status":"Idea"}`, alice, 204)
 	assertOrder(2, 1, 6, 4, 3)
+}
+
+type fixtureTransport func(*http.Request) (*http.Response, error)
+
+func (transport fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return transport(r)
+}
+
+func TestTaxJarZIPRate(t *testing.T) {
+	client := &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "api.taxjar.com" || r.URL.Path != "/v2/rates/01234-5678" || r.URL.Query().Get("country") != "US" {
+			t.Fatalf("unexpected rate lookup URL: %s", r.URL)
+		}
+		if r.Header.Get("Authorization") != "Bearer fixture-only" {
+			t.Fatal("rate lookup authorization missing")
+		}
+		return &http.Response{
+			StatusCode: 200,
+			Body:       io.NopCloser(strings.NewReader(`{"rate":{"combined_rate":"0.082505","city":"Example","state":"MA"}}`)),
+		}, nil
+	})}
+	rate, err := taxJarRate(context.Background(), client, "fixture-only", "01234-5678")
+	if err != nil || rate.RatePPM != 82505 || rate.State != "MA" {
+		t.Fatalf("unexpected rate response: %+v (%v)", rate, err)
+	}
+}
+
+func TestSalesTaxPreferencesArePersonal(t *testing.T) {
+	t.Setenv("TAXJAR_API_TOKEN", "")
+	a := testApp(t)
+	hash, err := passwordHash("tax-test-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?),('bob',?)`, hash, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	login := func(username string) *http.Cookie {
+		return sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"`+username+`","password":"tax-test-password"}`, nil, 204))
+	}
+	alice, bob := login("alice"), login("bob")
+	const route = "/api/account/tax"
+	request(t, h, "GET", route, "", nil, 401)
+	request(t, h, "PUT", route, `{"zip":"0123","ratePpm":82500}`, alice, 400)
+	request(t, h, "PUT", route, `{"zip":"01234","ratePpm":1000001}`, alice, 400)
+	request(t, h, "PUT", route, `{"zip":"01234","ratePpm":0}`, alice, 204)
+	owner := request(t, h, "GET", route, "", alice, 200)
+	if !strings.Contains(owner.Body.String(), `"zip":"01234","ratePpm":0,"lookupAvailable":false`) {
+		t.Fatal(owner.Body.String())
+	}
+	member := request(t, h, "GET", route, "", bob, 200)
+	if !strings.Contains(member.Body.String(), `"zip":"","ratePpm":null`) {
+		t.Fatal(member.Body.String())
+	}
+	request(t, h, "POST", route+"/lookup", `{"zip":"01234"}`, alice, 503)
 }

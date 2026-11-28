@@ -265,3 +265,7 @@ body:has(.tracker-dialog[open]) { overflow: hidden; }
   .gift-edit { padding-block: .55rem; }
   .gift-table td { padding-block: .2rem; }
 }
+.tax-settings form { max-width: 360px; }
+.tax-price-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .4rem; }
+.tax-price-controls > label:only-child { grid-column: 1 / -1; }
+.gift-price-field { min-width: 0; }

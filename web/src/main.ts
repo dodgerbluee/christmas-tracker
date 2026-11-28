@@ -11,6 +11,8 @@ type Role = 'owner' | 'viewer' | 'editor';
 type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Unspecified';
 interface Account { id: number; username: string; admin: boolean; hasPassword: boolean }
 interface Session { user: Account | null; password: boolean; oidc: boolean; providerName: string; setup: boolean }
+interface TaxSettings { zip: string; ratePpm: number | null; lookupAvailable: boolean }
+interface ZIPRate { ratePpm: number; city: string; state: string }
 interface AccountPreferences { theme: Theme | null; hasAvatar: boolean }
 interface LoginSettings {
   revision: number; password: boolean; enabled: boolean; autoRegister: boolean;
@@ -57,10 +59,14 @@ class App implements OnInit {
   readonly statuses: GiftStatus[] = ['Idea', 'Purchased', 'Wrapped', 'Unspecified'];
   session?: Session;
   screen: 'home' | 'settings' | 'admin' = 'home';
-  settingsTab: 'general' | 'account' = 'general';
+  settingsTab: 'general' | 'account' | 'tax' = 'general';
   adminTab: 'users' | 'sso' = 'users';
   accountModal: 'username' | 'password' | 'avatar' | 'user' | 'sso' | null = null;
   accountPreferences?: AccountPreferences;
+  taxSettings?: TaxSettings;
+  taxDraft: { zip: string; rate: number | null } = { zip: '', rate: null };
+  taxLocation = '';
+  addedTax?: { before: number; cents: number; ratePpm: number };
   avatarUrl = '';
   profileUsername = '';
   currentPassword = '';
@@ -146,7 +152,7 @@ class App implements OnInit {
 
   private async loadSession() {
     this.session = await api<Session>('/auth/session');
-    if (this.session.user) await Promise.all([this.refreshLists(), this.loadPreferences()]);
+    if (this.session.user) await Promise.all([this.refreshLists(), this.loadPreferences(), this.loadTaxSettings()]);
   }
 
   async act(action: () => Promise<void>) {
@@ -201,6 +207,68 @@ class App implements OnInit {
     this.accountPreferences = await api<AccountPreferences>('/account/preferences');
     if (this.accountPreferences.theme) this.setTheme(this.accountPreferences.theme);
     this.avatarUrl = this.accountPreferences.hasAvatar ? '/api/account/avatar?v=' + Date.now() : '';
+  }
+
+  private async loadTaxSettings() {
+    this.taxSettings = await api<TaxSettings>('/account/tax');
+  }
+
+  openTaxSettings() {
+    this.settingsTab = 'tax';
+    this.error = '';
+    this.notice = '';
+    this.taxLocation = '';
+    const rate = this.taxSettings?.ratePpm;
+    this.taxDraft = {zip: this.taxSettings?.zip ?? '', rate: rate == null ? null : rate / 10000};
+  }
+
+  lookupZIP() {
+    return this.act(async () => {
+      const result = await api<ZIPRate>('/account/tax/lookup', 'POST', {zip: this.taxDraft.zip});
+      this.taxDraft.rate = result.ratePpm / 10000;
+      this.taxLocation = [result.city, result.state].filter(Boolean).join(', ');
+      this.notice = 'ZIP estimate loaded. Save to use it on gifts.';
+    });
+  }
+
+  saveTaxSettings() {
+    return this.act(async () => {
+      const {zip, rate} = this.taxDraft;
+      const ratePpm = rate === null ? null : Math.round(rate * 10000);
+      if (ratePpm !== null && (ratePpm < 0 || ratePpm > 1000000)) throw new Error('Enter a rate between 0% and 100%.');
+      await api('/account/tax', 'PUT', {zip: zip.trim(), ratePpm});
+      await this.loadTaxSettings();
+      this.notice = 'Sales tax settings saved.';
+    });
+  }
+
+  changeGiftPrice(gift: GiftDraft, price: number | null) {
+    gift.price = price;
+    this.addedTax = undefined;
+  }
+
+  addTaxToGift(gift: GiftDraft) {
+    const ratePpm = this.taxSettings?.ratePpm;
+    if (ratePpm == null || gift.price === null || this.addedTax) return;
+    this.error = '';
+    const cents = Math.round(gift.price * 100);
+    if (cents < 0 || Math.abs(gift.price * 100 - cents) > 0.000001) {
+      this.error = 'Enter a nonnegative price with at most two decimal places.';
+      return;
+    }
+    const tax = Math.floor((cents * ratePpm + 500000) / 1000000);
+    if (cents + tax > 100000000) {
+      this.error = 'The price including tax exceeds the maximum gift price.';
+      return;
+    }
+    this.addedTax = { before: gift.price, cents: tax, ratePpm };
+    gift.price = (cents + tax) / 100;
+  }
+
+  undoGiftTax(gift: GiftDraft) {
+    if (!this.addedTax) return;
+    gift.price = this.addedTax.before;
+    this.addedTax = undefined;
   }
 
   openSettings() {
@@ -371,6 +439,9 @@ class App implements OnInit {
     this.loginSettings = undefined;
     this.adminUsers = [];
     this.accountPreferences = undefined;
+    this.taxSettings = undefined;
+    this.taxDraft = {zip: '', rate: null};
+    this.taxLocation = '';
     this.avatarUrl = '';
     this.screen = 'home';
     this.lists = [];
@@ -399,7 +470,7 @@ class App implements OnInit {
   closeLink() { this.linking = false; this.linkPassword = ''; this.error = ''; }
   closeCreateGroup() { this.creating = false; this.newGroup = ''; this.newGroupId = 0; this.error = ''; }
   closeSharing() { this.sharing = false; this.error = ''; this.notice = ''; }
-  closeGift() { this.draft = undefined; this.deleting = undefined; this.error = ''; }
+  closeGift() { this.addedTax = undefined; this.draft = undefined; this.deleting = undefined; this.error = ''; }
 
   get canEdit() { return this.list && this.list.role !== 'viewer'; }
 
@@ -489,6 +560,7 @@ class App implements OnInit {
   }
 
   editGift(gift?: Gift) {
+    this.addedTax = undefined;
     this.deleting = undefined;
     this.draft = gift ? {
       id: gift.id, recipient: gift.recipient, name: gift.name, status: gift.status,

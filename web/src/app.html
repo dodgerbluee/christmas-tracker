@@ -41,6 +41,7 @@
     <nav class="settings-tabs" aria-label="Settings sections">
       <button type="button" [class.active]="settingsTab === 'general'" [attr.aria-current]="settingsTab === 'general' ? 'page' : null" (click)="settingsTab = 'general'">General</button>
       <button type="button" [class.active]="settingsTab === 'account'" [attr.aria-current]="settingsTab === 'account' ? 'page' : null" (click)="settingsTab = 'account'">User Details</button>
+      <button type="button" [class.active]="settingsTab === 'tax'" [attr.aria-current]="settingsTab === 'tax' ? 'page' : null" (click)="openTaxSettings()">Sales Tax</button>
     </nav>
     @if (settingsTab === 'general') {
       <section class="panel form-panel settings-panel">
@@ -56,6 +57,25 @@
             <p class="muted settings-help">System follows your device appearance.</p>
           </div>
           <div><button class="primary" [disabled]="busy || selectedTheme === accountPreferences?.theme">Save Changes</button></div>
+        </form>
+      </section>
+    } @else if (settingsTab === 'tax') {
+      <section class="panel form-panel settings-panel tax-settings">
+        <h2>Sales Tax</h2>
+        <form (ngSubmit)="saveTaxSettings()">
+          <div class="tax-price-controls">
+            <label>U.S. ZIP code <input name="taxZip" autocomplete="postal-code" inputmode="numeric" maxlength="10" pattern="[0-9]{5}(-[0-9]{4})?" [(ngModel)]="taxDraft.zip" (ngModelChange)="taxLocation = ''"></label>
+            @if (taxSettings?.lookupAvailable) {
+              <button class="secondary" type="button" [disabled]="busy || !taxDraft.zip.trim()" (click)="lookupZIP()">Look up rate</button>
+            }
+          </div>
+          <p class="muted settings-help">
+            @if (taxSettings?.lookupAvailable) { TaxJar estimates a combined rate from the ZIP. Actual tax can vary by address and purchase. }
+            @else { Enter your local rate manually. ZIP lookup requires a configured TaxJar connection. }
+          </p>
+          @if (taxLocation) { <p class="muted settings-help">Estimated for {{ taxLocation }}</p> }
+          <label>Sales tax rate (%) <input name="taxRate" type="number" inputmode="decimal" min="0" max="100" step="0.0001" [(ngModel)]="taxDraft.rate" (ngModelChange)="taxLocation = ''"></label>
+          <div><button class="primary" [disabled]="busy">Save Changes</button></div>
         </form>
       </section>
     } @else {
@@ -202,7 +222,19 @@
                       <datalist id="recipients">@for (name of recipientNames; track name) { <option [value]="name"></option> }</datalist>
                     </label>
                     <label>Gift <input name="gift" [(ngModel)]="gift.name" required maxlength="300"></label>
-                    <label>Price (optional) <input name="price" type="number" min="0" max="1000000" step="0.01" [(ngModel)]="gift.price"></label>
+                    <div class="gift-price-field">
+                      <div class="tax-price-controls">
+                        <label>Price (optional) <input name="price" type="number" inputmode="decimal" min="0" max="1000000" step="0.01" [ngModel]="gift.price" (ngModelChange)="changeGiftPrice(gift, $event)"></label>
+                        <button class="secondary" type="button" [disabled]="busy || gift.price === null || taxSettings?.ratePpm == null || !!addedTax" (click)="addTaxToGift(gift)">Add tax</button>
+                      </div>
+                      @if (addedTax; as tax) {
+                        <p class="muted settings-help" role="status">Includes {{ tax.cents / 100 | currency }} tax at {{ tax.ratePpm / 10000 | number:'1.0-4' }}%.
+                          <button class="text-button" type="button" (click)="undoGiftTax(gift)">Undo</button>
+                        </p>
+                      } @else if (taxSettings?.ratePpm == null) {
+                        <p class="muted settings-help">Set a rate in Settings → Sales Tax.</p>
+                      }
+                    </div>
                     <label>Status <select name="status" [(ngModel)]="gift.status">@for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }</select></label>
                     <label>From <input name="giver" [(ngModel)]="gift.giver" maxlength="100"></label>
                     <label>Category <input name="category" [(ngModel)]="gift.category" maxlength="100" placeholder="e.g. Stocking"></label>
