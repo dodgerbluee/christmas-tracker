@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { TrackerModal } from './modal';
 
+type Theme = 'system' | 'light' | 'dark';
+
 type Role = 'owner' | 'viewer' | 'editor';
 type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Unspecified';
 interface Account { id: number; username: string; admin: boolean; hasPassword: boolean }
@@ -47,6 +49,8 @@ async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> 
   templateUrl: './app.html'
 })
 class App implements OnInit {
+  theme: Theme = this.readTheme();
+  private readonly systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
   readonly currentYear = new Date().getFullYear();
   readonly statuses: GiftStatus[] = ['Idea', 'Purchased', 'Wrapped', 'Unspecified'];
   session?: Session;
@@ -82,7 +86,34 @@ class App implements OnInit {
   compareRecipient = 0;
   comparison: Comparison[] = [];
 
+  private readTheme(): Theme {
+    try {
+      const saved = localStorage.getItem('christmas-theme');
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch {}
+    return 'system';
+  }
+
+  private applyTheme() {
+    const root = document.documentElement;
+    if (this.theme === 'system') root.removeAttribute('data-theme');
+    else root.dataset.theme = this.theme;
+  }
+
+  get darkMode() {
+    return this.theme === 'dark' || (this.theme === 'system' && this.systemTheme.matches);
+  }
+
+  setTheme(theme: Theme) {
+    this.theme = theme;
+    this.applyTheme();
+    try { localStorage.setItem('christmas-theme', theme); } catch {}
+  }
+
+  toggleTheme() { this.setTheme(this.darkMode ? 'light' : 'dark'); }
+
   async ngOnInit() {
+    this.applyTheme();
     await this.act(async () => {
       await this.loadSession();
       const params = new URLSearchParams(location.search);

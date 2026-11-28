@@ -10,8 +10,11 @@
         @if (session?.oidc && session?.password && user.hasPassword) {
           <button class="quiet" [disabled]="busy" (click)="closeAdmin(); linking = !linking">Link {{ session?.providerName }}</button>
         }
+        <button class="quiet" type="button" (click)="toggleTheme()">{{ darkMode ? 'Light Mode' : 'Dark Mode' }}</button>
         <button class="quiet" [disabled]="busy" (click)="logout()">Sign out</button>
       </div>
+    } @else {
+      <button class="quiet" type="button" (click)="toggleTheme()">{{ darkMode ? 'Light Mode' : 'Dark Mode' }}</button>
     }
   </div>
 </header>
