@@ -90,6 +90,13 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 			handler(w, r, tx, id, owner, role)
 		})
 	}
+	auth("GET /api/account/preferences", a.accountPreferences)
+	auth("PUT /api/account/theme", a.updateTheme)
+	auth("GET /api/account/avatar", a.accountAvatar)
+	auth("PUT /api/account/avatar", a.updateAvatar)
+	auth("DELETE /api/account/avatar", a.updateAvatar)
+	auth("PUT /api/account/username", a.updateUsername)
+	auth("PUT /api/account/password", a.updatePassword)
 	auth("GET /api/lists", a.listIndex)
 	auth("POST /api/lists", a.createList)
 	auth("GET /api/groups", a.groups)

@@ -2,17 +2,7 @@
   <div class="shell masthead-inner">
     <a class="brand" href="/">Christmas <span>Gift List</span></a>
     @if (session?.user; as user) {
-      <div class="account">
-        <span>{{ user.username }}</span>
-        @if (user.admin) {
-          <button class="quiet" [disabled]="busy" (click)="loginSettings ? closeAdmin() : openAdmin()">Admin settings</button>
-        }
-        @if (session?.oidc && session?.password && user.hasPassword) {
-          <button class="quiet" [disabled]="busy" (click)="closeAdmin(); linking = !linking">Link {{ session?.providerName }}</button>
-        }
-        <button class="quiet" type="button" (click)="toggleTheme()">{{ darkMode ? 'Light Mode' : 'Dark Mode' }}</button>
-        <button class="quiet" [disabled]="busy" (click)="logout()">Sign out</button>
-      </div>
+      <account-menu [username]="user.username" [admin]="user.admin" [avatar]="avatarUrl" [dark]="darkMode" (action)="accountAction($event)" />
     } @else {
       <button class="quiet" type="button" (click)="toggleTheme()">{{ darkMode ? 'Light Mode' : 'Dark Mode' }}</button>
     }
@@ -46,52 +36,75 @@
       }
       @if (session.oidc) { <a class="button secondary" href="/api/auth/oidc">Continue with {{ session.providerName }}</a> }
     </section>
-  } @else if (loginSettings) {
-    @let settings = loginSettings;
-    <div class="heading settings-heading"><h1>Admin settings</h1></div>
-    <section class="panel form-panel admin-panel">
-      <h2>Sign-in methods</h2>
-      <form (ngSubmit)="saveAdmin()">
-        <label class="checkbox"><input type="checkbox" name="password" [(ngModel)]="settings.password" [disabled]="busy"> Enable username and password</label>
-        <label class="checkbox"><input type="checkbox" name="enabled" [(ngModel)]="settings.enabled" [disabled]="busy"> Enable OIDC single sign-on</label>
-        <div class="fields">
-          <label>Provider name <input name="providerName" [(ngModel)]="settings.name" maxlength="80" [disabled]="busy"></label>
-          <label>Issuer URL <input name="issuer" type="url" [(ngModel)]="settings.issuer" maxlength="2000" [required]="settings.enabled" [disabled]="busy"></label>
-          <label>Client ID <input name="clientId" [(ngModel)]="settings.clientId" maxlength="1000" [required]="settings.enabled" [disabled]="busy"></label>
-          <label>Client secret <input name="clientSecret" type="password" [(ngModel)]="clientSecret" maxlength="4000" [placeholder]="settings.hasSecret ? 'Leave blank to keep the saved secret' : ''" autocomplete="new-password" [disabled]="busy"></label>
-        </div>
-        <label>Redirect URI <input [value]="settings.callbackUrl" readonly></label>
-        <label class="checkbox"><input type="checkbox" name="autoRegister" [(ngModel)]="settings.autoRegister" [disabled]="busy"> Create app accounts on first OIDC sign-in</label>
-        <div class="actions">
-          <button class="primary" [disabled]="busy">Save sign-in settings</button>
-          <button type="button" class="secondary" [disabled]="busy || !settings.issuer.trim()" (click)="testProvider()">Test connection</button>
-        </div>
-      </form>
-    </section>
-    @if (session.password) {
-      <section class="panel form-panel admin-panel">
-        <h2>Create a password user</h2>
-        <form #newUserForm ngNoForm (submit)="$event.preventDefault(); createUser(newUserForm, newUsername.value, newPassword.value)">
-          <div class="fields">
-            <label>Username <input #newUsername name="username" autocomplete="off" maxlength="40" required></label>
-            <label>Password <input #newPassword name="password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+  } @else if (screen === 'settings') {
+    <div class="settings-heading"><h1>Settings</h1></div>
+    <nav class="settings-tabs" aria-label="Settings sections">
+      <button type="button" [class.active]="settingsTab === 'general'" [attr.aria-current]="settingsTab === 'general' ? 'page' : null" (click)="settingsTab = 'general'">General</button>
+      <button type="button" [class.active]="settingsTab === 'account'" [attr.aria-current]="settingsTab === 'account' ? 'page' : null" (click)="settingsTab = 'account'">User Details</button>
+    </nav>
+    @if (settingsTab === 'general') {
+      <section class="panel form-panel settings-panel">
+        <h2>General Settings</h2>
+        <form (ngSubmit)="saveTheme()">
+          <div>
+            <p class="settings-label" id="color-scheme-label">Color Scheme Preference</p>
+            <div class="settings-toggle" role="group" aria-labelledby="color-scheme-label">
+              @for (option of themeOptions; track option) {
+                <button type="button" [attr.aria-pressed]="selectedTheme === option" (click)="selectedTheme = option">{{ option | titlecase }}</button>
+              }
+            </div>
+            <p class="muted settings-help">System follows your device appearance.</p>
           </div>
-          <div><button class="primary" [disabled]="busy">Create user</button></div>
+          <div><button class="primary" [disabled]="busy || selectedTheme === accountPreferences?.theme">Save Changes</button></div>
         </form>
+      </section>
+    } @else {
+      <section class="panel form-panel settings-panel">
+        <h2>User Details</h2>
+        <div class="settings-profile">
+          <span class="avatar-button settings-avatar">
+            @if (avatarUrl) { <img [src]="avatarUrl" alt=""> }
+            @else { <span>{{ session.user.username.charAt(0).toUpperCase() }}</span> }
+          </span>
+          <div><strong>{{ session.user.username }}</strong><p class="muted">{{ session.user.admin ? 'Administrator' : 'Member' }}</p></div>
+        </div>
+        <div class="settings-row"><span>Avatar</span><button class="secondary" [disabled]="busy" (click)="openAccountModal('avatar')">Change Avatar</button></div>
+        <div class="settings-row"><span>Username</span><button class="secondary" [disabled]="busy" (click)="openAccountModal('username')">Change Username</button></div>
+        @if (session.user.hasPassword) {
+          <div class="settings-row"><span>Password</span><button class="secondary" [disabled]="busy" (click)="openAccountModal('password')">Change Password</button></div>
+        }
+        @if (session.oidc && session.password && session.user.hasPassword) {
+          <div class="settings-row"><span>Single sign-on</span><button class="secondary" [disabled]="busy" (click)="linking = true">Link {{ session.providerName }}</button></div>
+        }
+      </section>
+    }
+  } @else if (screen === 'admin' && session.user.admin) {
+    <div class="settings-heading"><h1>Admin</h1></div>
+    <nav class="settings-tabs" aria-label="Admin sections">
+      <button type="button" [class.active]="adminTab === 'users'" [attr.aria-current]="adminTab === 'users' ? 'page' : null" (click)="adminTab = 'users'">Users</button>
+      <button type="button" [class.active]="adminTab === 'sso'" [attr.aria-current]="adminTab === 'sso' ? 'page' : null" (click)="adminTab = 'sso'">SSO Providers</button>
+    </nav>
+    @if (adminTab === 'users') {
+      <section class="panel form-panel settings-panel">
+        <div class="settings-card-heading"><h2>Users</h2><button class="primary" [disabled]="busy" (click)="openAccountModal('user')">Add User</button></div>
+        <table class="settings-table"><thead><tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Password</th></tr></thead>
+          <tbody>@for (user of adminUsers; track user.id) {
+            <tr><td>{{ user.username }}</td><td>{{ user.admin ? 'Administrator' : 'Member' }}</td><td>{{ user.hasPassword ? 'Configured' : '—' }}</td></tr>
+          }</tbody>
+        </table>
+      </section>
+    } @else {
+      <section class="panel form-panel settings-panel">
+        <div class="settings-card-heading"><h2>SSO Providers</h2><button class="primary" [disabled]="busy" (click)="openAccountModal('sso')">{{ loginSettings?.issuer ? 'Edit Provider' : 'Add Provider' }}</button></div>
+        @if (loginSettings?.issuer) {
+          <div class="settings-row">
+            <div><strong>{{ loginSettings?.name }}</strong><p class="muted settings-help">{{ loginSettings?.issuer }}</p></div>
+            <span [class.enabled-status]="loginSettings?.enabled">{{ loginSettings?.enabled ? 'Enabled' : 'Disabled' }}</span>
+          </div>
+        }
       </section>
     }
   } @else {
-    @if (linking) {
-      <tracker-modal [title]="'Link ' + session.providerName" [busy]="busy" [error]="error" (dismiss)="closeLink()">
-        <form (ngSubmit)="linkOIDC()">
-          <label>Confirm your app password <input name="linkPassword" type="password" [(ngModel)]="linkPassword" autocomplete="current-password" required></label>
-          <div class="actions">
-            <button class="primary" [disabled]="busy || !linkPassword">Continue to {{ session.providerName }}</button>
-            <button type="button" class="secondary" (click)="closeLink()">Cancel</button>
-          </div>
-        </form>
-      </tracker-modal>
-    }
     <nav class="tabs" aria-label="Gift views">
       <button [class.active]="tab === 'lists'" [attr.aria-current]="tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="tab = 'lists'; chooseYear(year)">Gift lists</button>
       <button [class.active]="tab === 'compare'" [attr.aria-current]="tab === 'compare' ? 'page' : null" [disabled]="busy" (click)="showComparison()">Compare years</button>
@@ -295,4 +308,77 @@
     }
     @if (busy) { <p role="status" class="working">Working…</p> }
   }
+  @if (accountModal === 'username' && session?.user) {
+    <tracker-modal title="Change Username" [busy]="busy" [error]="error" (dismiss)="dismissAccountModal()">
+      <form (ngSubmit)="saveUsername()">
+        <label>New username <input name="newUsername" autocomplete="username" [(ngModel)]="profileUsername" required maxlength="40"></label>
+        @if (session?.user?.hasPassword) {
+          <label>Current password <input name="usernamePassword" type="password" autocomplete="current-password" [(ngModel)]="currentPassword" required></label>
+        }
+        <div class="actions"><button class="primary" [disabled]="busy">Save Changes</button><button class="secondary" type="button" (click)="dismissAccountModal()">Cancel</button></div>
+      </form>
+    </tracker-modal>
+  }
+  @if (accountModal === 'password') {
+    <tracker-modal title="Change Password" [busy]="busy" [error]="error" (dismiss)="dismissAccountModal()">
+      <form (ngSubmit)="savePassword()">
+        <label>Current password <input name="currentPassword" type="password" autocomplete="current-password" [(ngModel)]="currentPassword" required></label>
+        <label>New password <input name="newPassword" type="password" autocomplete="new-password" [(ngModel)]="nextPassword" minlength="10" required></label>
+        <label>Confirm new password <input name="confirmPassword" type="password" autocomplete="new-password" [(ngModel)]="confirmPassword" minlength="10" required></label>
+        <div class="actions"><button class="primary" [disabled]="busy">Save Changes</button><button class="secondary" type="button" (click)="dismissAccountModal()">Cancel</button></div>
+      </form>
+    </tracker-modal>
+  }
+  @if (accountModal === 'avatar') {
+    <tracker-modal title="Change Avatar" [busy]="busy" [error]="error" (dismiss)="dismissAccountModal()">
+      <form (ngSubmit)="saveAvatar()">
+        <label>Choose image <input type="file" accept="image/*" (change)="chooseAvatar($event)"></label>
+        <div class="actions">
+          <button class="primary" [disabled]="busy || !avatarFile">Save Avatar</button>
+          @if (avatarUrl) { <button class="secondary" type="button" [disabled]="busy" (click)="removeAvatar()">Remove Avatar</button> }
+          <button class="secondary" type="button" (click)="dismissAccountModal()">Cancel</button>
+        </div>
+      </form>
+    </tracker-modal>
+  }
+  @if (accountModal === 'user') {
+    <tracker-modal title="Add User" [busy]="busy" [error]="error" (dismiss)="dismissAccountModal()">
+      <form #newUserForm ngNoForm (submit)="$event.preventDefault(); createUser(newUserForm, newUsername.value, newPassword.value)">
+        <label>Username <input #newUsername name="username" autocomplete="off" maxlength="40" required></label>
+        <label>Password <input #newPassword name="password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+        <div class="actions"><button class="primary" [disabled]="busy">Create user</button><button class="secondary" type="button" (click)="dismissAccountModal()">Cancel</button></div>
+      </form>
+    </tracker-modal>
+  }
+  @if (accountModal === 'sso' && loginSettings; as settings) {
+    <tracker-modal [title]="settings.issuer ? 'Edit SSO Provider' : 'Add SSO Provider'" [busy]="busy" [error]="error" [notice]="notice" (dismiss)="dismissAccountModal()">
+      <form (ngSubmit)="saveAdmin()">
+        <label class="checkbox"><input type="checkbox" name="password" [(ngModel)]="settings.password" [disabled]="busy"> Enable username and password</label>
+        <label class="checkbox"><input type="checkbox" name="enabled" [(ngModel)]="settings.enabled" [disabled]="busy"> Enable OIDC single sign-on</label>
+        <div class="fields">
+          <label>Provider name <input name="providerName" [(ngModel)]="settings.name" maxlength="80" [disabled]="busy"></label>
+          <label>Issuer URL <input name="issuer" type="url" [(ngModel)]="settings.issuer" maxlength="2000" [required]="settings.enabled" [disabled]="busy"></label>
+          <label>Client ID <input name="clientId" [(ngModel)]="settings.clientId" maxlength="1000" [required]="settings.enabled" [disabled]="busy"></label>
+          <label>Client secret <input name="clientSecret" type="password" [(ngModel)]="clientSecret" maxlength="4000" [placeholder]="settings.hasSecret ? 'Leave blank to keep the saved secret' : ''" autocomplete="new-password" [disabled]="busy"></label>
+        </div>
+        <label>Redirect URI <input [value]="settings.callbackUrl" readonly></label>
+        <label class="checkbox"><input type="checkbox" name="autoRegister" [(ngModel)]="settings.autoRegister" [disabled]="busy"> Create app accounts on first OIDC sign-in</label>
+        <div class="actions">
+          <button class="primary" [disabled]="busy">Save sign-in settings</button>
+          <button type="button" class="secondary" [disabled]="busy || !settings.issuer.trim()" (click)="testProvider()">Test connection</button>
+        </div>
+      </form>
+    </tracker-modal>
+  }
+    @if (linking && session; as activeSession) {
+      <tracker-modal [title]="'Link ' + activeSession.providerName" [busy]="busy" [error]="error" (dismiss)="closeLink()">
+        <form (ngSubmit)="linkOIDC()">
+          <label>Confirm your app password <input name="linkPassword" type="password" [(ngModel)]="linkPassword" autocomplete="current-password" required></label>
+          <div class="actions">
+            <button class="primary" [disabled]="busy || !linkPassword">Continue to {{ activeSession.providerName }}</button>
+            <button type="button" class="secondary" (click)="closeLink()">Cancel</button>
+          </div>
+        </form>
+      </tracker-modal>
+    }
 </main>

@@ -85,3 +85,8 @@ WHEN OLD.recipient_id <> NEW.recipient_id
 BEGIN
  DELETE FROM gift_order WHERE gift_id = NEW.id;
 END;
+CREATE TABLE IF NOT EXISTS account_preferences (
+ user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ theme TEXT CHECK (theme IN ('system','light','dark')),
+ avatar BLOB
+);

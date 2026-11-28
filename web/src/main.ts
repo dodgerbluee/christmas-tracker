@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { TrackerModal } from './modal';
+import { AccountAction, AccountMenu } from './account-menu';
 
 type Theme = 'system' | 'light' | 'dark';
 
@@ -10,6 +11,7 @@ type Role = 'owner' | 'viewer' | 'editor';
 type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Unspecified';
 interface Account { id: number; username: string; admin: boolean; hasPassword: boolean }
 interface Session { user: Account | null; password: boolean; oidc: boolean; providerName: string; setup: boolean }
+interface AccountPreferences { theme: Theme | null; hasAvatar: boolean }
 interface LoginSettings {
   revision: number; password: boolean; enabled: boolean; autoRegister: boolean;
   name: string; issuer: string; clientId: string; hasSecret: boolean; callbackUrl: string;
@@ -45,7 +47,7 @@ async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> 
 @Component({
   selector: 'gift-tracker',
   standalone: true,
-  imports: [CommonModule, FormsModule, TrackerModal],
+  imports: [CommonModule, FormsModule, TrackerModal, AccountMenu],
   templateUrl: './app.html'
 })
 class App implements OnInit {
@@ -54,6 +56,20 @@ class App implements OnInit {
   readonly currentYear = new Date().getFullYear();
   readonly statuses: GiftStatus[] = ['Idea', 'Purchased', 'Wrapped', 'Unspecified'];
   session?: Session;
+  screen: 'home' | 'settings' | 'admin' = 'home';
+  settingsTab: 'general' | 'account' = 'general';
+  adminTab: 'users' | 'sso' = 'users';
+  accountModal: 'username' | 'password' | 'avatar' | 'user' | 'sso' | null = null;
+  accountPreferences?: AccountPreferences;
+  avatarUrl = '';
+  profileUsername = '';
+  currentPassword = '';
+  nextPassword = '';
+  confirmPassword = '';
+  avatarFile?: File;
+  selectedTheme: Theme = 'system';
+  adminUsers: Account[] = [];
+  readonly themeOptions: Theme[] = ['light', 'dark', 'system'];
   linkPassword = '';
   loginSettings?: LoginSettings;
   clientSecret = '';
@@ -110,7 +126,11 @@ class App implements OnInit {
     try { localStorage.setItem('christmas-theme', theme); } catch {}
   }
 
-  toggleTheme() { this.setTheme(this.darkMode ? 'light' : 'dark'); }
+  toggleTheme() {
+    const theme = this.darkMode ? 'light' : 'dark';
+    if (!this.session?.user) this.setTheme(theme);
+    else { this.theme = theme; this.applyTheme(); }
+  }
 
   async ngOnInit() {
     this.applyTheme();
@@ -126,7 +146,7 @@ class App implements OnInit {
 
   private async loadSession() {
     this.session = await api<Session>('/auth/session');
-    if (this.session.user) await this.refreshLists();
+    if (this.session.user) await Promise.all([this.refreshLists(), this.loadPreferences()]);
   }
 
   async act(action: () => Promise<void>) {
@@ -166,17 +186,134 @@ class App implements OnInit {
     });
   }
 
-  openAdmin() {
+  accountAction(action: AccountAction) {
+    switch (action) {
+      case 'theme': return this.toggleTheme();
+      case 'logout': return this.logout();
+      case 'settings': return this.openSettings();
+      case 'admin': return this.openAdmin();
+      case 'home': this.screen = 'home'; this.tab = 'lists'; return this.chooseYear(this.year);
+      case 'compare': this.screen = 'home'; return this.showComparison();
+    }
+  }
+
+  private async loadPreferences() {
+    this.accountPreferences = await api<AccountPreferences>('/account/preferences');
+    if (this.accountPreferences.theme) this.setTheme(this.accountPreferences.theme);
+    this.avatarUrl = this.accountPreferences.hasAvatar ? '/api/account/avatar?v=' + Date.now() : '';
+  }
+
+  openSettings() {
+    this.screen = 'settings';
+    this.settingsTab = 'general';
+    this.selectedTheme = this.accountPreferences?.theme ?? this.theme;
+    this.error = '';
+    this.notice = '';
+  }
+
+  saveTheme() {
     return this.act(async () => {
-      this.loginSettings = await api<LoginSettings>('/admin/login');
-      this.clientSecret = '';
-      this.linking = false;
+      await api('/account/theme', 'PUT', {theme: this.selectedTheme});
+      await this.loadPreferences();
+      this.notice = 'Settings saved.';
     });
   }
 
-  closeAdmin() {
-    this.loginSettings = undefined;
+  openAccountModal(modal: 'username' | 'password' | 'avatar' | 'user' | 'sso') {
+    if (modal === 'sso') {
+      return this.act(async () => {
+        this.loginSettings = await api<LoginSettings>('/admin/login');
+        this.clientSecret = '';
+        this.accountModal = modal;
+      });
+    }
+    this.error = '';
+    this.notice = '';
+    this.profileUsername = this.session?.user?.username ?? '';
+    this.currentPassword = '';
+    this.nextPassword = '';
+    this.confirmPassword = '';
+    this.avatarFile = undefined;
+    this.accountModal = modal;
+  }
+
+  dismissAccountModal() {
+    this.accountModal = null;
+    this.currentPassword = '';
+    this.nextPassword = '';
+    this.confirmPassword = '';
     this.clientSecret = '';
+    this.avatarFile = undefined;
+    this.error = '';
+    this.notice = '';
+  }
+
+  saveUsername() {
+    return this.act(async () => {
+      await api('/account/username', 'PUT', {username: this.profileUsername, password: this.currentPassword});
+      await this.loadSession();
+      this.dismissAccountModal();
+      this.notice = 'Username updated.';
+    });
+  }
+
+  savePassword() {
+    return this.act(async () => {
+      if (this.nextPassword !== this.confirmPassword) throw new Error('The new passwords do not match.');
+      await api('/account/password', 'PUT', {current: this.currentPassword, password: this.nextPassword});
+      this.clearData();
+      if (this.session) this.session = { ...this.session, user: null };
+      this.notice = 'Password updated. Sign in with your new password.';
+    });
+  }
+
+  chooseAvatar(event: Event) {
+    this.avatarFile = (event.target as HTMLInputElement).files?.[0];
+  }
+
+  saveAvatar() {
+    const file = this.avatarFile;
+    if (!file) return;
+    return this.act(async () => {
+      if (file.size > 8 * 1024 * 1024) throw new Error('Choose an image under 8 MB.');
+      const image = await createImageBitmap(file).catch(() => { throw new Error('Choose a supported image.'); });
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 128;
+      const context = canvas.getContext('2d');
+      if (!context) { image.close(); throw new Error('Could not prepare the avatar.'); }
+      const size = Math.min(image.width, image.height);
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, 128, 128);
+      context.drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, 128, 128);
+      image.close();
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', .85));
+      if (!blob) throw new Error('Could not prepare the avatar.');
+      const response = await fetch('/api/account/avatar', {method:'PUT', body:blob});
+      if (!response.ok) throw new RequestError('Could not save the avatar.', response.status);
+      await this.loadPreferences();
+      this.dismissAccountModal();
+      this.notice = 'Avatar updated.';
+    });
+  }
+
+  removeAvatar() {
+    return this.act(async () => {
+      await api('/account/avatar', 'DELETE');
+      await this.loadPreferences();
+      this.dismissAccountModal();
+      this.notice = 'Avatar removed.';
+    });
+  }
+
+  openAdmin() {
+    if (!this.session?.user?.admin) return;
+    return this.act(async () => {
+      [this.adminUsers, this.loginSettings] = await Promise.all([
+        api<Account[]>('/admin/users'), api<LoginSettings>('/admin/login')
+      ]);
+      this.screen = 'admin';
+      this.adminTab = 'users';
+    });
   }
 
   saveAdmin() {
@@ -189,6 +326,7 @@ class App implements OnInit {
       this.clientSecret = '';
       this.session = await api<Session>('/auth/session');
       this.loginSettings = await api<LoginSettings>('/admin/login');
+      this.dismissAccountModal();
       this.notice = 'Sign-in settings saved.';
     });
   }
@@ -206,6 +344,8 @@ class App implements OnInit {
     return this.act(async () => {
       await api('/admin/users', 'POST', { username, password });
       form.reset();
+      this.adminUsers = await api<Account[]>('/admin/users');
+      this.dismissAccountModal();
       this.notice = 'User created.';
     });
   }
@@ -227,7 +367,12 @@ class App implements OnInit {
   }
 
   private clearData() {
-    this.closeAdmin();
+    this.dismissAccountModal();
+    this.loginSettings = undefined;
+    this.adminUsers = [];
+    this.accountPreferences = undefined;
+    this.avatarUrl = '';
+    this.screen = 'home';
     this.lists = [];
     this.groups = [];
     this.recipients = [];
@@ -249,7 +394,7 @@ class App implements OnInit {
   get ownedLists() { return this.lists.filter(list => list.year === this.year && list.role === 'owner'); }
   get sharedLists() { return this.lists.filter(list => list.role !== 'owner'); }
   get owners() { return [...new Set(this.lists.map(list => list.owner))]; }
-  get hasOpenModal() { return this.creating || this.sharing || !!this.draft || this.linking; }
+  get hasOpenModal() { return this.creating || this.sharing || !!this.draft || this.linking || this.accountModal !== null; }
 
   closeLink() { this.linking = false; this.linkPassword = ''; this.error = ''; }
   closeCreateGroup() { this.creating = false; this.newGroup = ''; this.newGroupId = 0; this.error = ''; }
