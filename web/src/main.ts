@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { bootstrapApplication } from '@angular/platform-browser';
+import { TrackerModal } from './modal';
 
 type Role = 'owner' | 'viewer' | 'editor';
 type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Unspecified';
@@ -42,7 +43,7 @@ async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> 
 @Component({
   selector: 'gift-tracker',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, TrackerModal],
   templateUrl: './app.html'
 })
 class App implements OnInit {
@@ -217,6 +218,13 @@ class App implements OnInit {
   get ownedLists() { return this.lists.filter(list => list.year === this.year && list.role === 'owner'); }
   get sharedLists() { return this.lists.filter(list => list.role !== 'owner'); }
   get owners() { return [...new Set(this.lists.map(list => list.owner))]; }
+  get hasOpenModal() { return this.creating || this.sharing || !!this.draft || this.linking; }
+
+  closeLink() { this.linking = false; this.linkPassword = ''; this.error = ''; }
+  closeCreateGroup() { this.creating = false; this.newGroup = ''; this.newGroupId = 0; this.error = ''; }
+  closeSharing() { this.sharing = false; this.error = ''; this.notice = ''; }
+  closeGift() { this.draft = undefined; this.deleting = undefined; this.error = ''; }
+
   get canEdit() { return this.list && this.list.role !== 'viewer'; }
 
   private async refreshLists(preferred?: number) {
@@ -303,7 +311,6 @@ class App implements OnInit {
       price: gift.priceCents === null ? null : gift.priceCents / 100,
       giver: gift.giver, category: gift.category, notes: gift.notes, giftNumber: gift.giftNumber
     } : { recipient: '', name: '', price: null, status: 'Idea', giver: '', category: '', notes: '', giftNumber: '' };
-    requestAnimationFrame(() => document.getElementById('gift-recipient')?.focus());
   }
 
   startGiftDrag(event: DragEvent, gift: Gift) {

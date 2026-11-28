@@ -17,8 +17,8 @@
 </header>
 
 <main class="shell">
-  @if (error) { <p class="message error" role="alert">{{ error }}</p> }
-  @if (notice) { <p class="message" role="status">{{ notice }}</p> }
+  @if (error && !hasOpenModal) { <p class="message error" role="alert">{{ error }}</p> }
+  @if (notice && !hasOpenModal) { <p class="message" role="status">{{ notice }}</p> }
   @if (!session) {
     @if (busy) { <p role="status">Loading…</p> }
     @else { <button class="secondary" (click)="ngOnInit()">Retry</button> }
@@ -79,16 +79,15 @@
     }
   } @else {
     @if (linking) {
-      <section class="panel form-panel">
-        <h2>Link {{ session.providerName }}</h2>
+      <tracker-modal [title]="'Link ' + session.providerName" [busy]="busy" [error]="error" (dismiss)="closeLink()">
         <form (ngSubmit)="linkOIDC()">
           <label>Confirm your app password <input name="linkPassword" type="password" [(ngModel)]="linkPassword" autocomplete="current-password" required></label>
           <div class="actions">
             <button class="primary" [disabled]="busy || !linkPassword">Continue to {{ session.providerName }}</button>
-            <button type="button" class="secondary" (click)="linking = false; linkPassword = ''">Cancel</button>
+            <button type="button" class="secondary" (click)="closeLink()">Cancel</button>
           </div>
         </form>
-      </section>
+      </tracker-modal>
     }
     <nav class="tabs" aria-label="Gift views">
       <button [class.active]="tab === 'lists'" [attr.aria-current]="tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="tab = 'lists'; chooseYear(year)">Gift lists</button>
@@ -121,12 +120,11 @@
               }
             </select>
           </label>
-          <button class="secondary" [disabled]="busy" (click)="creating = !creating">+ Add group to year</button>
+          <button class="secondary" [disabled]="busy" (click)="creating = true">+ Add group to year</button>
         </div>
         <div class="list-content">
           @if (creating) {
-            <section class="panel form-panel">
-              <h2>Add a group to {{ year }}</h2>
+            <tracker-modal [title]="'Add a group to ' + year" [busy]="busy" [error]="error" (dismiss)="closeCreateGroup()">
               <form (ngSubmit)="createList()">
                 <label>Group <select name="group" [(ngModel)]="newGroupId">
                   <option [ngValue]="0">Create a new group</option>
@@ -135,10 +133,10 @@
                 @if (!newGroupId) { <label>Group name <input name="newGroup" [(ngModel)]="newGroup" placeholder="e.g. Extended Family" required maxlength="100"></label> }
                 <div class="actions">
                   <button class="primary" [disabled]="busy || (!newGroupId && !newGroup.trim())">Add group</button>
-                  <button type="button" class="secondary" (click)="creating = false">Cancel</button>
+                  <button type="button" class="secondary" (click)="closeCreateGroup()">Cancel</button>
                 </div>
               </form>
-            </section>
+            </tracker-modal>
           }
           @if (list; as active) {
             <div class="heading">
@@ -154,8 +152,7 @@
             </div>
             <p class="list-summary muted">{{ gifts.length }} {{ gifts.length === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
             @if (sharing) {
-              <section class="panel form-panel">
-                <h2>Share {{ active.group }} for {{ active.year }}</h2>
+              <tracker-modal [title]="'Share ' + active.group + ' for ' + active.year" [busy]="busy" [error]="error" [notice]="notice" (dismiss)="closeSharing()">
                 <form class="inline-form" (ngSubmit)="saveShare()">
                   <label>Username <input name="shareUser" [(ngModel)]="shareDraft.username" required maxlength="40"></label>
                   <label>Access <select name="shareRole" [(ngModel)]="shareDraft.role"><option value="viewer">Viewer</option><option value="editor">Editor</option></select></label>
@@ -170,14 +167,14 @@
                     </div>
                   </div>
                 }
-              </section>
+              </tracker-modal>
             }
             @if (draft; as gift) {
-              <section class="panel form-panel">
-                <h2>{{ gift.id ? 'Edit gift' : 'Add gift' }}</h2>
+              <tracker-modal [title]="deleting ? 'Delete gift' : gift.id ? 'Edit gift' : 'Add gift'" [busy]="busy" [error]="error" (dismiss)="closeGift()">
+                @if (!deleting) {
                 <form (ngSubmit)="saveGift()">
                   <div class="fields">
-                    <label>Recipient <input id="gift-recipient" name="recipient" [(ngModel)]="gift.recipient" list="recipients" required maxlength="100">
+                    <label>Recipient <input id="gift-recipient" name="recipient" autofocus [(ngModel)]="gift.recipient" list="recipients" required maxlength="100">
                       <datalist id="recipients">@for (name of recipientNames; track name) { <option [value]="name"></option> }</datalist>
                     </label>
                     <label>Gift <input name="gift" [(ngModel)]="gift.name" required maxlength="300"></label>
@@ -190,7 +187,7 @@
                   <label>Notes <textarea name="notes" [(ngModel)]="gift.notes" rows="2" maxlength="4000"></textarea></label>
                   <div class="actions">
                     <button class="primary" [disabled]="busy || !gift.recipient.trim() || !gift.name.trim()">Save gift</button>
-                    <button class="secondary" type="button" (click)="draft = undefined; deleting = undefined">Cancel</button>
+                    <button class="secondary" type="button" (click)="closeGift()">Cancel</button>
                     @if (editingGift; as existing) {
                       <button class="secondary" type="button" [disabled]="busy || !canMoveGift(existing.id, -1)" (click)="moveGiftByOffset(existing.id, -1)">Move up</button>
                       <button class="secondary" type="button" [disabled]="busy || !canMoveGift(existing.id, 1)" (click)="moveGiftByOffset(existing.id, 1)">Move down</button>
@@ -198,14 +195,14 @@
                     }
                   </div>
                 </form>
-                @if (deleting; as pending) {
+                } @else {
                   <div class="actions delete-confirmation">
-                    <span>Delete {{ pending.name }}?</span>
-                    <button class="danger" [disabled]="busy" (click)="deleteGift(pending)">Confirm delete</button>
+                    <p>Delete {{ deleting.name }}?</p>
+                    <button class="danger" [disabled]="busy" (click)="deleteGift(deleting)">Confirm delete</button>
                     <button class="secondary" (click)="deleting = undefined">Keep gift</button>
                   </div>
                 }
-              </section>
+              </tracker-modal>
             }
             <span class="screen-reader-only" id="gift-order-help">Drag within this recipient’s list, or use the Up and Down arrow keys.</span>
             <span class="screen-reader-only" role="status">{{ orderMessage }}</span>

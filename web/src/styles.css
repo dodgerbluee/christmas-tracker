@@ -132,3 +132,37 @@ textarea { resize: vertical; }
 .admin-panel { max-width: 760px; }
 .checkbox { display: flex; align-items: center; gap: .55rem; }
 .checkbox input { width: auto; }
+.tracker-dialog {
+  width: min(620px, calc(100% - 1.5rem));
+  max-height: min(90vh, 780px);
+  padding: 0;
+  overflow: auto;
+  background: var(--paper);
+  color: var(--ink, #212e27);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 18px 55px #101c1460;
+}
+.tracker-dialog::backdrop { background: #0d1812a6; }
+.dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .65rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.dialog-heading h2 { font: 600 1.35rem/1.25 Georgia, serif; }
+.dialog-close {
+  flex: 0 0 2rem;
+  height: 2rem;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.dialog-body { padding: 1rem; }
+.dialog-message { margin: 0 0 .75rem; }
+body:has(.tracker-dialog[open]) { overflow: hidden; }
