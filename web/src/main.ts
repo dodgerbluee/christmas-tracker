@@ -475,6 +475,14 @@ class App implements OnInit {
     return [...sections.values()];
   }
 
+  jumpToRecipient(picker: HTMLSelectElement) {
+    if (!picker.value) return;
+    const heading = document.getElementById('recipient-' + picker.value);
+    picker.value = '';
+    heading?.scrollIntoView({block: 'start'});
+    heading?.focus({preventScroll: true});
+  }
+
   get recipientNames() {
     const names = this.list?.role === 'owner' ? this.recipients.map(recipient => recipient.name) : [];
     return [...new Set([...names, ...this.gifts.map(gift => gift.recipient)])].sort((a,b) => a.localeCompare(b));

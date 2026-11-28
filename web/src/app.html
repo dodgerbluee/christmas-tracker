@@ -137,6 +137,14 @@
             </select>
           </label>
           <button class="secondary" [disabled]="busy" (click)="creating = true">+ Add group to year</button>
+          @if (giftSections.length > 1) {
+            <label class="mobile-recipient">Jump to recipient
+              <select #recipientJump (change)="jumpToRecipient(recipientJump)">
+                <option value="">Choose recipient</option>
+                @for (section of giftSections; track section.id) { <option [value]="section.id">{{ section.name }}</option> }
+              </select>
+            </label>
+          }
         </div>
         <div class="list-content">
           @if (creating) {
@@ -226,7 +234,7 @@
             @for (section of giftSections; track section.id) {
               <section class="panel recipient">
                 <div class="section-heading">
-                  <div><h2 [id]="'recipient-' + section.id">{{ section.name }}</h2><span>{{ section.gifts.length }} {{ section.gifts.length === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }} recorded</span></div>
+                  <div><h2 tabindex="-1" [id]="'recipient-' + section.id">{{ section.name }}</h2><span>{{ section.gifts.length }} {{ section.gifts.length === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }} recorded</span></div>
                 </div>
                 <table class="gift-table" [attr.aria-labelledby]="'recipient-' + section.id">
                   <colgroup><col><col class="giver-column"><col class="price-column"></colgroup>

@@ -221,3 +221,47 @@ body:has(.tracker-dialog[open]) { overflow: hidden; }
 .settings-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .settings-table th, .settings-table td { padding: .55rem .45rem; border-bottom: 1px solid var(--border); text-align: left; overflow-wrap: anywhere; }
 .enabled-status { color: var(--evergreen); font-weight: 650; }
+.mobile-recipient { display: none; }
+@media (max-width: 720px) {
+  :root { --mobile-header-height: 60px; }
+  .masthead { position: sticky; top: 0; z-index: 3; padding-top: env(safe-area-inset-top); }
+  .masthead-inner { min-height: var(--mobile-header-height); gap: .5rem; }
+  .brand { font-size: 1.28rem; }
+  .avatar-trigger { min-height: 44px; gap: .3rem; }
+  .avatar-trigger .avatar-button { width: 44px; height: 44px; }
+  .username-role { padding: .25rem; min-width: 0; }
+  .username-role span { max-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .avatar-menu { top: calc(100% + 5px); max-width: min(260px, 86vw); }
+  .avatar-menu-item { min-height: 44px; }
+  main { padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
+  .primary, .secondary, .quiet, .danger, .button, .tabs button, .settings-tabs button { min-height: 44px; }
+  input, select, textarea { font-size: 16px; }
+  .list-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .55rem; }
+  .list-toolbar select { width: 100%; min-height: 44px; }
+  .list-toolbar > button { justify-self: stretch; min-width: 0; }
+  .year-control { grid-template-columns: 2.65rem minmax(2.8rem, 1fr) 2.65rem; gap: .2rem; }
+  .year-control .secondary { min-width: 0; padding-inline: .25rem; }
+  .mobile-recipient { display: grid; }
+  .recipient-grid h2 { scroll-margin-top: calc(var(--mobile-header-height) + env(safe-area-inset-top) + .75rem); }
+  .tracker-dialog { max-height: calc(96dvh - env(safe-area-inset-top)); }
+  .dialog-heading { position: sticky; top: 0; background: var(--paper); z-index: 1; }
+  .dialog-close { flex-basis: 44px; height: 44px; }
+  .settings-tabs button { padding-inline: .7rem; }
+  .settings-table th, .settings-table td { padding-inline: .3rem; }
+  .settings-row > div { min-width: 0; }
+}
+@media (max-width: 470px) {
+  .username-role { display: none; }
+  .recipient-grid { grid-template-columns: minmax(0, 1fr); }
+  .tracker-dialog { position: fixed; inset: auto 0 0; width: 100%; max-width: none; margin: 0; border-radius: 12px 12px 0 0; }
+  .dialog-body { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .comparison { grid-auto-flow: row; }
+  .comparison > div + div { border-left: 0; border-top: 1px solid var(--border); }
+  .giver-column { width: 26%; }
+  .price-column { width: 4.6rem; }
+}
+@media (pointer: coarse) {
+  .gift-handle { flex-basis: 2.75rem; min-height: 2.75rem; text-align: center; align-self: center; }
+  .gift-edit { padding-block: .55rem; }
+  .gift-table td { padding-block: .2rem; }
+}
