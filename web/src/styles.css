@@ -269,3 +269,18 @@ body:has(.tracker-dialog[open]) { overflow: hidden; }
 .tax-price-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .4rem; }
 .tax-price-controls > label:only-child { grid-column: 1 / -1; }
 .gift-price-field { min-width: 0; }
+.gift-recipients { display: grid; gap: .55rem; }
+.gift-recipient-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: end; gap: .45rem; }
+.gift-recipient-fields > label:only-child { grid-column: 1 / -1; }
+.gift-recipient-fields:has(label:only-of-type) { grid-template-columns: minmax(0, 1fr) auto; }
+.gift-recipient-fields .remove-recipient { grid-column: -2; }
+.category-control { display: flex; align-items: end; gap: .4rem; }
+.category-control label { flex: 1; min-width: 0; }
+.stocking-toggle[aria-pressed="true"] { background: var(--primary-fill); color: white; }
+.gift-table .split-gift { background: light-dark(#e9eefb, #303951); }
+.gift-table .split-gift:hover { background: light-dark(#e1e8f8, #384460); }
+.split-mark { margin-inline-end: .25rem; color: light-dark(#364e8d, #bbcdf9); font-weight: 700; }
+@media (max-width: 470px) {
+  .gift-recipient-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .gift-recipient-fields .remove-recipient { justify-self: end; }
+}

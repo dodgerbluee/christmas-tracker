@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -375,33 +374,7 @@ func TestGiftOrderIsScopedAndPersists(t *testing.T) {
 	assertOrder(2, 1, 6, 4, 3)
 }
 
-type fixtureTransport func(*http.Request) (*http.Response, error)
-
-func (transport fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	return transport(r)
-}
-
-func TestTaxJarZIPRate(t *testing.T) {
-	client := &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "api.taxjar.com" || r.URL.Path != "/v2/rates/01234-5678" || r.URL.Query().Get("country") != "US" {
-			t.Fatalf("unexpected rate lookup URL: %s", r.URL)
-		}
-		if r.Header.Get("Authorization") != "Bearer fixture-only" {
-			t.Fatal("rate lookup authorization missing")
-		}
-		return &http.Response{
-			StatusCode: 200,
-			Body:       io.NopCloser(strings.NewReader(`{"rate":{"combined_rate":"0.082505","city":"Example","state":"MA"}}`)),
-		}, nil
-	})}
-	rate, err := taxJarRate(context.Background(), client, "fixture-only", "01234-5678")
-	if err != nil || rate.RatePPM != 82505 || rate.State != "MA" {
-		t.Fatalf("unexpected rate response: %+v (%v)", rate, err)
-	}
-}
-
 func TestSalesTaxPreferencesArePersonal(t *testing.T) {
-	t.Setenv("TAXJAR_API_TOKEN", "")
 	a := testApp(t)
 	hash, err := passwordHash("tax-test-password")
 	if err != nil {
@@ -417,16 +390,65 @@ func TestSalesTaxPreferencesArePersonal(t *testing.T) {
 	alice, bob := login("alice"), login("bob")
 	const route = "/api/account/tax"
 	request(t, h, "GET", route, "", nil, 401)
-	request(t, h, "PUT", route, `{"zip":"0123","ratePpm":82500}`, alice, 400)
-	request(t, h, "PUT", route, `{"zip":"01234","ratePpm":1000001}`, alice, 400)
-	request(t, h, "PUT", route, `{"zip":"01234","ratePpm":0}`, alice, 204)
+	request(t, h, "PUT", route, `{"ratePpm":1000001}`, alice, 400)
+	request(t, h, "PUT", route, `{"ratePpm":0}`, alice, 204)
 	owner := request(t, h, "GET", route, "", alice, 200)
-	if !strings.Contains(owner.Body.String(), `"zip":"01234","ratePpm":0,"lookupAvailable":false`) {
+	if !strings.Contains(owner.Body.String(), `"ratePpm":0`) {
 		t.Fatal(owner.Body.String())
 	}
 	member := request(t, h, "GET", route, "", bob, 200)
-	if !strings.Contains(member.Body.String(), `"zip":"","ratePpm":null`) {
+	if !strings.Contains(member.Body.String(), `"ratePpm":null`) {
 		t.Fatal(member.Body.String())
 	}
-	request(t, h, "POST", route+"/lookup", `{"zip":"01234"}`, alice, 503)
+}
+
+func TestGiftPlacementSplitsDuplicatesAndMoves(t *testing.T) {
+	a := testApp(t)
+	hash, err := passwordHash("gift-placement-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users VALUES (1,'alice',?),(2,'bob',?);
+		INSERT INTO groups(id,owner,name) VALUES(1,1,'Kids'),(2,1,'Family'),(3,2,'Other');
+		INSERT INTO lists(id,owner,group_id,year) VALUES(1,1,1,2026);
+		INSERT INTO shares VALUES (1,2,'editor');`, hash, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	login := func(name string) *http.Cookie {
+		return sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"`+name+`","password":"gift-placement-test"}`, nil, 204))
+	}
+	alice, bob := login("alice"), login("bob")
+	const path = "/api/lists/1/gifts"
+	const split = `{"name":"Puzzle","priceCents":1999,"status":"Wish List","recipients":[{"recipient":"Alex","groupId":1},{"recipient":"Bobbie","groupId":2}],"distribution":"split"}`
+	request(t, h, "POST", path, split, bob, 403)
+	read := func(route string) []gift {
+		t.Helper()
+		var list []gift
+		w := request(t, h, "GET", route, "", alice, 200)
+		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	if len(read(path)) != 0 {
+		t.Fatal("a rejected placement left a partial gift")
+	}
+	request(t, h, "POST", path, split, alice, 204)
+	const family = "/api/lists/2/gifts"
+	first, second := read(path), read(family)
+	if len(first) != 1 || len(second) != 1 || *first[0].PriceCents != 1000 || *second[0].PriceCents != 999 ||
+		first[0].Status != "Wish List" || second[0].Status != "Wish List" || first[0].SplitCount != 2 || second[0].SplitCount != 2 {
+		t.Fatalf("wrong split: %v %v", first, second)
+	}
+	request(t, h, "PUT", path+"/1", `{"name":"Puzzle","priceCents":1000,"status":"Wish List","recipients":[{"recipient":"Bobbie","groupId":2}]}`, alice, 204)
+	if len(read(path)) != 0 || len(read(family)) != 2 {
+		t.Fatal("gift did not move across groups")
+	}
+	request(t, h, "POST", path, `{"name":"Book","priceCents":500,"status":"Idea","category":"Stocking","recipients":[{"recipient":"Alex"},{"recipient":"Jamie"}],"distribution":"duplicate"}`, alice, 204)
+	rows := read(path)
+	if len(rows) != 2 || *rows[0].PriceCents != 500 || *rows[1].PriceCents != 500 || rows[0].SplitCount != 0 || rows[1].Category != "Stocking" {
+		t.Fatalf("wrong duplicate: %v", rows)
+	}
+	request(t, h, "POST", path, `{"name":"Invalid","status":"Idea","recipients":[{"recipient":"Alex","groupId":3}]}`, alice, 403)
 }

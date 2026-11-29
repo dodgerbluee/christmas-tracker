@@ -33,6 +33,7 @@ type giftInput struct {
 type gift struct {
 	ID          int64 `json:"id"`
 	RecipientID int64 `json:"recipientId"`
+	SplitCount  int   `json:"splitCount"`
 	giftInput
 }
 type share struct {
@@ -41,7 +42,7 @@ type share struct {
 }
 
 type route func(http.ResponseWriter, *http.Request, account)
-type listRoute func(http.ResponseWriter, *http.Request, *sql.Tx, int64, int64, string)
+type listRoute func(http.ResponseWriter, *http.Request, *sql.Tx, int64, int64, account)
 
 func (a *app) registerAPI(mux *http.ServeMux) {
 	auth := func(pattern string, handler route) {
@@ -87,13 +88,12 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 				problem(w, 403, "You do not have permission to change this list")
 				return
 			}
-			handler(w, r, tx, id, owner, role)
+			handler(w, r, tx, id, owner, user)
 		})
 	}
 	auth("GET /api/account/preferences", a.accountPreferences)
 	auth("GET /api/account/tax", a.taxPreferences)
 	auth("PUT /api/account/tax", a.saveTaxPreferences)
-	auth("POST /api/account/tax/lookup", a.lookupTaxRate)
 	auth("PUT /api/account/theme", a.updateTheme)
 	auth("GET /api/account/avatar", a.accountAvatar)
 	auth("PUT /api/account/avatar", a.updateAvatar)
@@ -106,6 +106,7 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 	auth("POST /api/groups", a.createGroup)
 	auth("GET /api/recipients", a.recipients)
 	list("GET /api/lists/{list}/gifts", "viewer", a.gifts)
+	list("GET /api/lists/{list}/recipient-groups", "editor", a.recipientGroups)
 	list("POST /api/lists/{list}/gifts", "editor", a.saveGift)
 	list("PUT /api/lists/{list}/gifts/{gift}", "editor", a.saveGift)
 	list("PUT /api/lists/{list}/gifts/{gift}/order", "editor", a.moveGift)
@@ -228,17 +229,20 @@ func (a *app) createList(w http.ResponseWriter, r *http.Request, user account) {
 	reply(w, 201, list)
 }
 
-func (a *app) gifts(w http.ResponseWriter, r *http.Request, tx *sql.Tx, id, owner int64, role string) {
-	rows, err := tx.Query(`SELECT g.id,g.recipient_id,r.name,g.name,g.price_cents,g.status,g.giver,g.category,g.notes,g.gift_number
+func (a *app) gifts(w http.ResponseWriter, r *http.Request, tx *sql.Tx, id, owner int64, user account) {
+	rows, err := tx.Query(`SELECT g.id,g.recipient_id,r.name,g.name,g.price_cents,
+   CASE WHEN COALESCE(f.wish_list,lower(g.category)='wish list') THEN 'Wish List' ELSE g.status END,
+   g.giver,g.category,g.notes,g.gift_number,COALESCE(f.split_count,0)
   FROM gifts g JOIN recipients r ON r.id=g.recipient_id LEFT JOIN gift_order o ON o.gift_id=g.id
+  LEFT JOIN gift_flags f ON f.gift_id=g.id
   WHERE g.list_id=? ORDER BY r.name, o.position IS NULL, o.position, g.id`, id)
 	values, err := collect(rows, err, func(r *sql.Rows, v *gift) error {
-		return r.Scan(&v.ID, &v.RecipientID, &v.Recipient, &v.Name, &v.PriceCents, &v.Status, &v.Giver, &v.Category, &v.Notes, &v.GiftNumber)
+		return r.Scan(&v.ID, &v.RecipientID, &v.Recipient, &v.Name, &v.PriceCents, &v.Status, &v.Giver, &v.Category, &v.Notes, &v.GiftNumber, &v.SplitCount)
 	})
 	result(w, values, err)
 }
 
-func (a *app) moveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, role string) {
+func (a *app) moveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
 	id, ok := pathID(w, r, "gift")
 	if !ok {
 		return
@@ -299,54 +303,7 @@ func recipientID(tx *sql.Tx, owner int64, name string) (int64, error) {
 	return id, err
 }
 
-func (a *app) saveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, role string) {
-	var input giftInput
-	if !decode(w, r, &input) {
-		return
-	}
-	input.Recipient = strings.TrimSpace(input.Recipient)
-	input.Name = strings.TrimSpace(input.Name)
-	if input.Name == "" || len(input.Name) > 300 || input.Recipient == "" || len(input.Recipient) > 100 {
-		problem(w, 400, "Enter a recipient and gift name")
-		return
-	}
-	switch input.Status {
-	case "Idea", "Purchased", "Wrapped", "Unspecified":
-	default:
-		problem(w, 400, "Choose a valid status")
-		return
-	}
-	if (input.PriceCents != nil && (*input.PriceCents < 0 || *input.PriceCents > 100000000)) ||
-		len(input.Giver) > 100 || len(input.Category) > 100 || len(input.GiftNumber) > 100 || len(input.Notes) > 4000 {
-		problem(w, 400, "Price or gift details exceed the allowed limits")
-		return
-	}
-	recipient, err := recipientID(tx, owner, input.Recipient)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	args := []any{recipient, input.Name, input.PriceCents, input.Status, input.Giver, input.Category, input.Notes, input.GiftNumber}
-	if r.Method == "POST" {
-		_, err = tx.Exec(`INSERT INTO gifts(recipient_id,name,price_cents,status,giver,category,notes,gift_number,list_id,owner)
-   VALUES (?,?,?,?,?,?,?,?,?,?)`, append(args, list, owner)...)
-	} else {
-		id, ok := pathID(w, r, "gift")
-		if !ok {
-			return
-		}
-		var updated int64
-		err = tx.QueryRow(`UPDATE gifts SET recipient_id=?,name=?,price_cents=?,status=?,giver=?,category=?,notes=?,gift_number=?
-   WHERE list_id=? AND id=? RETURNING id`, append(args, list, id)...).Scan(&updated)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		problem(w, 404, "Gift not found")
-		return
-	}
-	finish(w, tx, err)
-}
-
-func (a *app) deleteGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, role string) {
+func (a *app) deleteGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
 	id, ok := pathID(w, r, "gift")
 	if !ok {
 		return
@@ -360,14 +317,14 @@ func (a *app) deleteGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, lis
 	finish(w, tx, err)
 }
 
-func (a *app) shares(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, role string) {
+func (a *app) shares(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
 	rows, err := tx.Query(`SELECT u.username,s.role FROM shares s JOIN users u ON u.id=s.user_id
   WHERE s.list_id=? ORDER BY u.username`, list)
 	values, err := collect(rows, err, func(r *sql.Rows, v *share) error { return r.Scan(&v.Username, &v.Role) })
 	result(w, values, err)
 }
 
-func (a *app) saveShare(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, role string) {
+func (a *app) saveShare(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
 	var input share
 	if !decode(w, r, &input) {
 		return
@@ -391,7 +348,7 @@ func (a *app) saveShare(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list
 	finish(w, tx, err)
 }
 
-func (a *app) deleteShare(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, role string) {
+func (a *app) deleteShare(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
 	_, err := tx.Exec(`DELETE FROM shares WHERE list_id=? AND user_id=(SELECT id FROM users WHERE username=?)`, list, r.PathValue("username"))
 	finish(w, tx, err)
 }

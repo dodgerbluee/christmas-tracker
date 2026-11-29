@@ -70,4 +70,6 @@ Keep the same volume when upgrading to retain users, gift lists, and sign-in set
 
 ## Sales tax
 
-Each user can save a U.S. ZIP and a percentage in **Settings → Sales Tax**. With an optional `TAXJAR_API_TOKEN` in the container environment, **Look up rate** fills an estimate for the ZIP. Users can enter or override the rate manually. In a gift dialog, **Add tax** rounds the estimated tax to the nearest cent and updates the price before saving. The ZIP estimate can vary from the tax for an exact address or purchase.
+Enter a percentage in **Settings → Sales Tax**. In a gift dialog, **Add tax** rounds the estimated tax to the nearest cent and updates the price before saving.
+
+Use **Add Recipient** for a gift that goes to more than one person. **Split** divides the price across the selected recipients to the cent. **Duplicate** gives each recipient the full price. Use the group field to move a gift to another group in the same year. **Stocking** gifts and **Wish List** entries stay visible and are excluded from the gift count.

@@ -63,18 +63,7 @@
       <section class="panel form-panel settings-panel tax-settings">
         <h2>Sales Tax</h2>
         <form (ngSubmit)="saveTaxSettings()">
-          <div class="tax-price-controls">
-            <label>U.S. ZIP code <input name="taxZip" autocomplete="postal-code" inputmode="numeric" maxlength="10" pattern="[0-9]{5}(-[0-9]{4})?" [(ngModel)]="taxDraft.zip" (ngModelChange)="taxLocation = ''"></label>
-            @if (taxSettings?.lookupAvailable) {
-              <button class="secondary" type="button" [disabled]="busy || !taxDraft.zip.trim()" (click)="lookupZIP()">Look up rate</button>
-            }
-          </div>
-          <p class="muted settings-help">
-            @if (taxSettings?.lookupAvailable) { TaxJar estimates a combined rate from the ZIP. Actual tax can vary by address and purchase. }
-            @else { Enter your local rate manually. ZIP lookup requires a configured TaxJar connection. }
-          </p>
-          @if (taxLocation) { <p class="muted settings-help">Estimated for {{ taxLocation }}</p> }
-          <label>Sales tax rate (%) <input name="taxRate" type="number" inputmode="decimal" min="0" max="100" step="0.0001" [(ngModel)]="taxDraft.rate" (ngModelChange)="taxLocation = ''"></label>
+          <label>Sales tax rate (%) <input name="taxRate" type="number" inputmode="decimal" min="0" max="100" step="0.0001" [(ngModel)]="taxRate"></label>
           <div><button class="primary" [disabled]="busy">Save Changes</button></div>
         </form>
       </section>
@@ -194,7 +183,7 @@
                 @if (canEdit) { <button class="primary" [disabled]="busy" (click)="editGift()">+ Add gift</button> }
               </div>
             </div>
-            <p class="list-summary muted">{{ gifts.length }} {{ gifts.length === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
+            <p class="list-summary muted">{{ giftCount(gifts) }} {{ giftCount(gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
             @if (sharing) {
               <tracker-modal [title]="'Share ' + active.group + ' for ' + active.year" [busy]="busy" [error]="error" [notice]="notice" (dismiss)="closeSharing()">
                 <form class="inline-form" (ngSubmit)="saveShare()">
@@ -217,10 +206,40 @@
               <tracker-modal [title]="deleting ? 'Delete gift' : gift.id ? 'Edit gift' : 'Add gift'" [busy]="busy" [error]="error" (dismiss)="closeGift()">
                 @if (!deleting) {
                 <form (ngSubmit)="saveGift()">
+                  <div class="gift-recipients">
+                    @for (placement of gift.recipients; track placement; let number = $index) {
+                      <div class="gift-recipient-fields">
+                        <label>{{ gift.recipients.length === 1 ? 'Recipient' : 'Recipient ' + (number + 1) }}
+                          <input [id]="'gift-recipient-' + (number + 1)" [name]="'recipient-' + number" [ngModel]="placement.recipient"
+                            (ngModelChange)="changeRecipient(placement, $event)" list="recipients" required maxlength="100" [attr.autofocus]="number === 0 ? '' : null">
+                        </label>
+                        @if (destinationGroups.length > 1) {
+                          <label>{{ gift.recipients.length === 1 ? 'Group' : 'Group ' + (number + 1) }}
+                            <select [name]="'destination-' + number" [(ngModel)]="placement.groupId" (ngModelChange)="placement.groupChosen = true">
+                              @for (group of destinationGroups; track group.id) { <option [ngValue]="group.id">{{ group.name }}</option> }
+                            </select>
+                          </label>
+                        }
+                        @if (gift.recipients.length > 1) {
+                          <button class="secondary remove-recipient" type="button" [attr.aria-label]="'Remove recipient ' + (number + 1)" (click)="gift.recipients.splice(number, 1)">Remove</button>
+                        }
+                      </div>
+                    }
+                    <datalist id="recipients">@for (name of recipientNames; track name) { <option [value]="name"></option> }</datalist>
+                    <div class="actions">
+                      <button class="secondary" type="button" [disabled]="gift.recipients.length >= 20" (click)="addRecipient(gift)">+ Add Recipient</button>
+                      @if (gift.recipients.length > 1) {
+                        <div class="settings-toggle" role="group" aria-label="Price distribution">
+                          <button type="button" [attr.aria-pressed]="gift.distribution === 'split'" (click)="gift.distribution = 'split'">Split</button>
+                          <button type="button" [attr.aria-pressed]="gift.distribution === 'duplicate'" (click)="gift.distribution = 'duplicate'">Duplicate</button>
+                        </div>
+                      }
+                    </div>
+                    @if (gift.recipients.length > 1) {
+                      <p class="muted settings-help">{{ gift.distribution === 'split' ? 'Divide the price across recipients.' : 'Give each recipient an entry at the full price.' }}</p>
+                    }
+                  </div>
                   <div class="fields">
-                    <label>Recipient <input id="gift-recipient" name="recipient" autofocus [(ngModel)]="gift.recipient" list="recipients" required maxlength="100">
-                      <datalist id="recipients">@for (name of recipientNames; track name) { <option [value]="name"></option> }</datalist>
-                    </label>
                     <label>Gift <input name="gift" [(ngModel)]="gift.name" required maxlength="300"></label>
                     <div class="gift-price-field">
                       <div class="tax-price-controls">
@@ -237,12 +256,15 @@
                     </div>
                     <label>Status <select name="status" [(ngModel)]="gift.status">@for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }</select></label>
                     <label>From <input name="giver" [(ngModel)]="gift.giver" maxlength="100"></label>
-                    <label>Category <input name="category" [(ngModel)]="gift.category" maxlength="100" placeholder="e.g. Stocking"></label>
+                    <div class="category-control">
+                      @if (!isStocking(gift)) { <label>Category <input name="category" [(ngModel)]="gift.category" maxlength="100"></label> }
+                      <button class="secondary stocking-toggle" type="button" [attr.aria-pressed]="isStocking(gift)" (click)="toggleStocking(gift)">Stocking</button>
+                    </div>
                     <label>Gift number <input name="number" [(ngModel)]="gift.giftNumber" maxlength="100"></label>
                   </div>
                   <label>Notes <textarea name="notes" [(ngModel)]="gift.notes" rows="2" maxlength="4000"></textarea></label>
                   <div class="actions">
-                    <button class="primary" [disabled]="busy || !gift.recipient.trim() || !gift.name.trim()">Save gift</button>
+                    <button class="primary" [disabled]="busy || !gift.name.trim()">Save gift</button>
                     <button class="secondary" type="button" (click)="closeGift()">Cancel</button>
                     @if (editingGift; as existing) {
                       <button class="secondary" type="button" [disabled]="busy || !canMoveGift(existing.id, -1)" (click)="moveGiftByOffset(existing.id, -1)">Move up</button>
@@ -266,7 +288,7 @@
             @for (section of giftSections; track section.id) {
               <section class="panel recipient">
                 <div class="section-heading">
-                  <div><h2 tabindex="-1" [id]="'recipient-' + section.id">{{ section.name }}</h2><span>{{ section.gifts.length }} {{ section.gifts.length === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }} recorded</span></div>
+                  <div><h2 tabindex="-1" [id]="'recipient-' + section.id">{{ section.name }}</h2><span>{{ giftCount(section.gifts) }} {{ giftCount(section.gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }} recorded</span></div>
                 </div>
                 <table class="gift-table" [attr.aria-labelledby]="'recipient-' + section.id">
                   <colgroup><col><col class="giver-column"><col class="price-column"></colgroup>
@@ -274,7 +296,7 @@
                   <tbody>
                     @for (gift of section.gifts; track gift.id) {
                       <tr [attr.data-gift-id]="gift.id" (dragover)="hoverGift($event, gift)" (drop)="dropGift($event, gift)"
-                          [class.gift-dragging]="draggedGift?.id === gift.id"
+                          [class.gift-dragging]="draggedGift?.id === gift.id" [class.split-gift]="gift.splitCount > 1"
                           [class.drop-before]="dropTarget?.id === gift.id && !dropTarget?.after"
                           [class.drop-after]="dropTarget?.id === gift.id && dropTarget?.after">
                         <td><div class="gift-name-cell">
@@ -288,13 +310,16 @@
                               (lostpointercapture)="cancelTouchDrag($event)">⠿</button>
                           }
                           <div>
+                            @if (gift.splitCount > 1) {
+                              <span class="split-mark" role="img" [attr.aria-label]="'Split across ' + gift.splitCount + ' recipients'" [title]="'Split across ' + gift.splitCount + ' recipients'">⇆</span>
+                            }
                             @if (canEdit) {
                               <button type="button" class="gift-edit" [disabled]="busy" (click)="editGift(gift)">{{ gift.name }}</button>
                             } @else { <span>{{ gift.name }}</span> }
                             @if (gift.giftNumber || gift.category || gift.status !== 'Unspecified') {
                               <div class="gift-meta">
                                 @if (gift.giftNumber) { <span>#{{ gift.giftNumber }}</span> }
-                                @if (gift.category) { <span>{{ gift.category }}</span> }
+                                @if (gift.category && !(gift.status === 'Wish List' && gift.category === 'Wish List')) { <span>{{ gift.category }}</span> }
                                 @if (gift.status !== 'Unspecified') { <span>{{ gift.status }}</span> }
                               </div>
                             }
@@ -336,7 +361,7 @@
             @for (column of person.years; track column.year) {
               <div>
                 <h3>{{ column.year }}</h3>
-                <p class="muted">{{ column.gifts.length }} gifts · {{ total(column.gifts) | currency }} recorded · {{ unpriced(column.gifts) }} unpriced</p>
+                <p class="muted">{{ giftCount(column.gifts) }} gifts · {{ total(column.gifts) | currency }} recorded · {{ unpriced(column.gifts) }} unpriced</p>
                 @for (gift of column.gifts; track gift.id) {
                   <div class="compare-gift"><span>{{ gift.name }}</span><span class="price">{{ gift.priceCents === null ? '—' : (gift.priceCents / 100 | currency) }}</span></div>
                 }

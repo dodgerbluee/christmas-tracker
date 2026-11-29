@@ -8,11 +8,10 @@ import { AccountAction, AccountMenu } from './account-menu';
 type Theme = 'system' | 'light' | 'dark';
 
 type Role = 'owner' | 'viewer' | 'editor';
-type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Unspecified';
+type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Wish List' | 'Unspecified';
 interface Account { id: number; username: string; admin: boolean; hasPassword: boolean }
 interface Session { user: Account | null; password: boolean; oidc: boolean; providerName: string; setup: boolean }
-interface TaxSettings { zip: string; ratePpm: number | null; lookupAvailable: boolean }
-interface ZIPRate { ratePpm: number; city: string; state: string }
+interface TaxSettings { ratePpm: number | null }
 interface AccountPreferences { theme: Theme | null; hasAvatar: boolean }
 interface LoginSettings {
   revision: number; password: boolean; enabled: boolean; autoRegister: boolean;
@@ -24,9 +23,14 @@ interface GiftDetails {
   recipient: string; name: string; priceCents: number | null; status: GiftStatus;
   giver: string; category: string; notes: string; giftNumber: string;
 }
-interface Gift extends GiftDetails { id: number; recipientId: number }
+interface Gift extends GiftDetails { id: number; recipientId: number; splitCount: number }
+interface Placement { recipient: string; groupId: number }
+interface GiftRecipient extends Placement { groupChosen: boolean }
+type Distribution = 'split' | 'duplicate';
 interface Share { username: string; role: 'viewer' | 'editor' }
-type GiftDraft = Omit<GiftDetails, 'priceCents'> & { id?: number; price: number | null };
+type GiftDraft = Omit<GiftDetails, 'priceCents' | 'recipient'> & {
+  id?: number; price: number | null; recipients: GiftRecipient[]; distribution: Distribution;
+};
 interface CompareYear { year: number; gifts: Gift[] }
 interface Comparison { id: number; recipient: string; years: CompareYear[] }
 
@@ -56,7 +60,7 @@ class App implements OnInit {
   theme: Theme = this.readTheme();
   private readonly systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
   readonly currentYear = new Date().getFullYear();
-  readonly statuses: GiftStatus[] = ['Idea', 'Purchased', 'Wrapped', 'Unspecified'];
+  readonly statuses: GiftStatus[] = ['Idea', 'Wish List', 'Purchased', 'Wrapped', 'Unspecified'];
   session?: Session;
   screen: 'home' | 'settings' | 'admin' = 'home';
   settingsTab: 'general' | 'account' | 'tax' = 'general';
@@ -64,8 +68,7 @@ class App implements OnInit {
   accountModal: 'username' | 'password' | 'avatar' | 'user' | 'sso' | null = null;
   accountPreferences?: AccountPreferences;
   taxSettings?: TaxSettings;
-  taxDraft: { zip: string; rate: number | null } = { zip: '', rate: null };
-  taxLocation = '';
+  taxRate: number | null = null;
   addedTax?: { before: number; cents: number; ratePpm: number };
   avatarUrl = '';
   profileUsername = '';
@@ -90,6 +93,7 @@ class App implements OnInit {
   recipients: Group[] = [];
   list?: GiftList;
   gifts: Gift[] = [];
+  recipientGroups: Placement[] = [];
   shares: Share[] = [];
   sharing = false;
   shareDraft: Share = { username: '', role: 'viewer' };
@@ -217,26 +221,16 @@ class App implements OnInit {
     this.settingsTab = 'tax';
     this.error = '';
     this.notice = '';
-    this.taxLocation = '';
     const rate = this.taxSettings?.ratePpm;
-    this.taxDraft = {zip: this.taxSettings?.zip ?? '', rate: rate == null ? null : rate / 10000};
-  }
-
-  lookupZIP() {
-    return this.act(async () => {
-      const result = await api<ZIPRate>('/account/tax/lookup', 'POST', {zip: this.taxDraft.zip});
-      this.taxDraft.rate = result.ratePpm / 10000;
-      this.taxLocation = [result.city, result.state].filter(Boolean).join(', ');
-      this.notice = 'ZIP estimate loaded. Save to use it on gifts.';
-    });
+    this.taxRate = rate == null ? null : rate / 10000;
   }
 
   saveTaxSettings() {
     return this.act(async () => {
-      const {zip, rate} = this.taxDraft;
+      const rate = this.taxRate;
       const ratePpm = rate === null ? null : Math.round(rate * 10000);
       if (ratePpm !== null && (ratePpm < 0 || ratePpm > 1000000)) throw new Error('Enter a rate between 0% and 100%.');
-      await api('/account/tax', 'PUT', {zip: zip.trim(), ratePpm});
+      await api('/account/tax', 'PUT', {ratePpm});
       await this.loadTaxSettings();
       this.notice = 'Sales tax settings saved.';
     });
@@ -440,8 +434,7 @@ class App implements OnInit {
     this.adminUsers = [];
     this.accountPreferences = undefined;
     this.taxSettings = undefined;
-    this.taxDraft = {zip: '', rate: null};
-    this.taxLocation = '';
+    this.taxRate = null;
     this.avatarUrl = '';
     this.screen = 'home';
     this.lists = [];
@@ -474,11 +467,14 @@ class App implements OnInit {
 
   get canEdit() { return this.list && this.list.role !== 'viewer'; }
 
-  private async refreshLists(preferred?: number) {
+  private async refreshLists(preferred?: number, preferredGroup?: { id: number; owner: string }) {
     [this.lists, this.groups, this.recipients] = await Promise.all([
       api<GiftList[]>('/lists'), api<Group[]>('/groups'), api<Group[]>('/recipients')
     ]);
-    const candidate = this.lists.find(list => list.id === (preferred ?? this.list?.id) && list.year === this.year)
+    const destination = preferredGroup && this.lists.find(
+      list => list.groupId === preferredGroup.id && list.owner === preferredGroup.owner && list.year === this.year
+    );
+    const candidate = destination ?? this.lists.find(list => list.id === (preferred ?? this.list?.id) && list.year === this.year)
       ?? this.ownedLists[0] ?? this.sharedLists.find(list => list.year === this.year);
     await this.openList(candidate);
   }
@@ -519,7 +515,14 @@ class App implements OnInit {
     this.closeEditors();
     this.list = list;
     this.gifts = [];
-    if (list) this.gifts = await api<Gift[]>('/lists/' + list.id + '/gifts');
+    this.recipientGroups = [];
+    if (list) {
+      const path = '/lists/' + list.id;
+      [this.gifts, this.recipientGroups] = await Promise.all([
+        api<Gift[]>(path + '/gifts'),
+        list.role === 'viewer' ? Promise.resolve([]) : api<Placement[]>(path + '/recipient-groups')
+      ]);
+    }
   }
 
   createList() {
@@ -556,17 +559,48 @@ class App implements OnInit {
 
   get recipientNames() {
     const names = this.list?.role === 'owner' ? this.recipients.map(recipient => recipient.name) : [];
-    return [...new Set([...names, ...this.gifts.map(gift => gift.recipient)])].sort((a,b) => a.localeCompare(b));
+    return [...new Set([...names, ...this.recipientGroups.map(item => item.recipient),
+      ...this.gifts.map(gift => gift.recipient)])].sort((a,b) => a.localeCompare(b));
   }
+
+  get destinationGroups(): Group[] {
+    const list = this.list;
+    if (!list) return [];
+    if (list.role === 'owner') return this.groups;
+    return this.lists.filter(item => item.owner === list.owner && item.year === list.year && item.role !== 'viewer')
+      .map(item => ({id: item.groupId, name: item.group}));
+  }
+
+  changeRecipient(placement: GiftRecipient, recipient: string) {
+    placement.recipient = recipient;
+    if (placement.groupChosen) return;
+    const namesMatch = (name: string) => name.toLowerCase() === recipient.trim().toLowerCase();
+    const groups = this.recipientGroups.filter(item => namesMatch(item.recipient));
+    const current = this.list?.groupId ?? 0;
+    placement.groupId = groups.length === 1 ? groups[0].groupId : current;
+  }
+
+  addRecipient(gift: GiftDraft) {
+    if (gift.recipients.length >= 20) return;
+    gift.recipients.push({recipient: '', groupId: this.list?.groupId ?? 0, groupChosen: false});
+    const index = gift.recipients.length;
+    requestAnimationFrame(() => document.getElementById('gift-recipient-' + index)?.focus());
+  }
+
+  isStocking(gift: { category: string }) { return gift.category.trim().toLowerCase() === 'stocking'; }
+
+  toggleStocking(gift: GiftDraft) { gift.category = this.isStocking(gift) ? '' : 'Stocking'; }
 
   editGift(gift?: Gift) {
     this.addedTax = undefined;
     this.deleting = undefined;
-    this.draft = gift ? {
-      id: gift.id, recipient: gift.recipient, name: gift.name, status: gift.status,
-      price: gift.priceCents === null ? null : gift.priceCents / 100,
-      giver: gift.giver, category: gift.category, notes: gift.notes, giftNumber: gift.giftNumber
-    } : { recipient: '', name: '', price: null, status: 'Idea', giver: '', category: '', notes: '', giftNumber: '' };
+    this.draft = {
+      id: gift?.id, name: gift?.name ?? '', status: gift?.status ?? 'Idea',
+      price: gift?.priceCents == null ? null : gift.priceCents / 100,
+      giver: gift?.giver ?? '', category: gift?.category ?? '', notes: gift?.notes ?? '', giftNumber: gift?.giftNumber ?? '',
+      recipients: [{recipient: gift?.recipient ?? '', groupId: this.list?.groupId ?? 0, groupChosen: false}],
+      distribution: 'split'
+    };
   }
 
   startGiftDrag(event: DragEvent, gift: Gift) {
@@ -697,14 +731,15 @@ class App implements OnInit {
     const list = this.list;
     if (!draft || !list) return;
     return this.act(async () => {
-      const { id, price, ...details } = draft;
+      const { id, price, recipients, ...details } = draft;
       const cents = price === null ? null : Math.round(price * 100);
       if (price !== null && Math.abs(price * 100 - cents!) > 0.000001) throw new Error('Enter a price with at most two decimal places.');
       const path = '/lists/' + list.id + '/gifts';
-      await api(id ? path + '/' + id : path, id ? 'PUT' : 'POST', { ...details, priceCents: cents });
-      this.draft = undefined;
-      this.gifts = await api<Gift[]>(path);
-      this.recipients = await api<Group[]>('/recipients');
+      await api(id ? path + '/' + id : path, id ? 'PUT' : 'POST', { ...details, priceCents: cents,
+        recipients: recipients.map(({recipient, groupId}) => ({recipient, groupId})) });
+      const moved = recipients[0].groupId !== list.groupId;
+      await this.refreshLists(list.id, moved ? {id: recipients[0].groupId, owner: list.owner} : undefined);
+      if (moved) this.notice = 'Gift moved to ' + this.list?.group + '.';
     });
   }
 
@@ -786,6 +821,10 @@ class App implements OnInit {
 
   get comparisonYears() { return [...new Set([this.currentYear - 1, ...this.years])].sort((a,b) => b-a); }
   get visibleComparison() { return this.comparison.filter(item => !this.compareRecipient || item.id === this.compareRecipient); }
+
+  giftCount(gifts: Gift[]) {
+    return gifts.filter(gift => gift.status !== 'Wish List' && !this.isStocking(gift)).length;
+  }
 
   total(gifts: Gift[]) { return gifts.reduce((total, gift) => total + (gift.priceCents ?? 0), 0) / 100; }
   unpriced(gifts: Gift[]) { return gifts.filter(gift => gift.priceCents === null).length; }

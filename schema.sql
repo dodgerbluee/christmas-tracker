@@ -95,3 +95,14 @@ CREATE TABLE IF NOT EXISTS account_sales_tax (
  zip TEXT NOT NULL DEFAULT '',
  rate_ppm INTEGER CHECK (rate_ppm BETWEEN 0 AND 1000000)
 );
+CREATE TABLE IF NOT EXISTS gift_flags (
+ gift_id INTEGER PRIMARY KEY REFERENCES gifts(id) ON DELETE CASCADE,
+ wish_list INTEGER NOT NULL DEFAULT 0,
+ split_count INTEGER NOT NULL DEFAULT 0 CHECK (split_count = 0 OR split_count >= 2)
+);
+CREATE TRIGGER IF NOT EXISTS clear_gift_order_on_list_change
+AFTER UPDATE OF list_id ON gifts
+WHEN OLD.list_id <> NEW.list_id
+BEGIN
+ DELETE FROM gift_order WHERE gift_id = NEW.id;
+END;
