@@ -452,3 +452,43 @@ func TestGiftPlacementSplitsDuplicatesAndMoves(t *testing.T) {
 	}
 	request(t, h, "POST", path, `{"name":"Invalid","status":"Idea","recipients":[{"recipient":"Alex","groupId":3}]}`, alice, 403)
 }
+
+func TestDeletingAdminUserEndsAccessAndBlocksSSORegistration(t *testing.T) {
+	a := testApp(t)
+	hash, err := passwordHash("user-delete-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users VALUES(1,'owner',?),(2,'example-member',?),(3,'gift-owner',?);
+		INSERT INTO identities VALUES('https://id.example.test','subject-2',2);
+		INSERT INTO groups(owner,name) VALUES(3,'Family');`, hash, hash, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	login := func(username string) *http.Cookie {
+		return sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"`+username+`","password":"user-delete-test"}`, nil, 204))
+	}
+	owner, member := login("owner"), login("example-member")
+	const route = "/api/admin/users/"
+	request(t, h, "DELETE", route+"2", `{"username":"example-member"}`, member, 403)
+	request(t, h, "DELETE", route+"1", `{"username":"owner"}`, owner, 403)
+	request(t, h, "DELETE", route+"3", `{"username":"gift-owner"}`, owner, 409)
+	request(t, h, "DELETE", route+"2", `{"username":"outdated-name"}`, owner, 409)
+	users := request(t, h, "GET", "/api/admin/users", "", owner, 200)
+	if !strings.Contains(users.Body.String(), `"username":"example-member","admin":false,"hasPassword":true,"hasOidc":true`) {
+		t.Fatal(users.Body.String())
+	}
+	request(t, h, "DELETE", route+"2", `{"username":"example-member"}`, owner, 204)
+	request(t, h, "GET", "/api/lists", "", member, 401)
+	request(t, h, "POST", "/api/auth/login", `{"username":"example-member","password":"user-delete-test"}`, nil, 401)
+	s := loginSettings{AutoRegister: true}
+	for _, identity := range []struct{ subject, name string }{
+		{"subject-2", "renamed-at-provider"},
+		{"another-subject", "EXAMPLE-MEMBER"},
+	} {
+		_, err := a.oidcAccount(context.Background(), s, "https://id.example.test", identity.subject, identity.name)
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("deleted account could register again: %v", err)
+		}
+	}
+}

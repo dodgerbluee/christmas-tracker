@@ -10,6 +10,7 @@ type Theme = 'system' | 'light' | 'dark';
 type Role = 'owner' | 'viewer' | 'editor';
 type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Wish List' | 'Unspecified';
 interface Account { id: number; username: string; admin: boolean; hasPassword: boolean }
+interface AdminUser extends Account { hasOidc: boolean }
 interface Session { user: Account | null; password: boolean; oidc: boolean; providerName: string; setup: boolean }
 interface TaxSettings { ratePpm: number | null }
 interface AccountPreferences { theme: Theme | null; hasAvatar: boolean }
@@ -65,7 +66,7 @@ class App implements OnInit {
   screen: 'home' | 'settings' | 'admin' = 'home';
   settingsTab: 'general' | 'account' | 'tax' = 'general';
   adminTab: 'users' | 'sso' = 'users';
-  accountModal: 'username' | 'password' | 'avatar' | 'user' | 'sso' | null = null;
+  accountModal: 'username' | 'password' | 'avatar' | 'user' | 'sso' | 'delete-user' | null = null;
   accountPreferences?: AccountPreferences;
   taxSettings?: TaxSettings;
   taxRate: number | null = null;
@@ -77,7 +78,8 @@ class App implements OnInit {
   confirmPassword = '';
   avatarFile?: File;
   selectedTheme: Theme = 'system';
-  adminUsers: Account[] = [];
+  adminUsers: AdminUser[] = [];
+  userToDelete?: AdminUser;
   readonly themeOptions: Theme[] = ['light', 'dark', 'system'];
   linkPassword = '';
   loginSettings?: LoginSettings;
@@ -299,8 +301,28 @@ class App implements OnInit {
     this.accountModal = modal;
   }
 
+  confirmDeleteUser(user: AdminUser) {
+    if (user.admin) return;
+    this.error = '';
+    this.notice = '';
+    this.userToDelete = user;
+    this.accountModal = 'delete-user';
+  }
+
+  deleteUser() {
+    const user = this.userToDelete;
+    if (!user || user.admin) return;
+    return this.act(async () => {
+      await api('/admin/users/' + user.id, 'DELETE', { username: user.username });
+      this.adminUsers = this.adminUsers.filter(item => item.id !== user.id);
+      this.dismissAccountModal();
+      this.notice = user.username + ' was deleted.';
+    });
+  }
+
   dismissAccountModal() {
     this.accountModal = null;
+    this.userToDelete = undefined;
     this.currentPassword = '';
     this.nextPassword = '';
     this.confirmPassword = '';
@@ -371,7 +393,7 @@ class App implements OnInit {
     if (!this.session?.user?.admin) return;
     return this.act(async () => {
       [this.adminUsers, this.loginSettings] = await Promise.all([
-        api<Account[]>('/admin/users'), api<LoginSettings>('/admin/login')
+        api<AdminUser[]>('/admin/users'), api<LoginSettings>('/admin/login')
       ]);
       this.screen = 'admin';
       this.adminTab = 'users';
@@ -406,7 +428,7 @@ class App implements OnInit {
     return this.act(async () => {
       await api('/admin/users', 'POST', { username, password });
       form.reset();
-      this.adminUsers = await api<Account[]>('/admin/users');
+      this.adminUsers = await api<AdminUser[]>('/admin/users');
       this.dismissAccountModal();
       this.notice = 'User created.';
     });

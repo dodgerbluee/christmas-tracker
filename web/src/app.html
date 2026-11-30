@@ -96,9 +96,15 @@
     @if (adminTab === 'users') {
       <section class="panel form-panel settings-panel">
         <div class="settings-card-heading"><h2>Users</h2><button class="primary" [disabled]="busy" (click)="openAccountModal('user')">Add User</button></div>
-        <table class="settings-table"><thead><tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Password</th></tr></thead>
+        <table class="settings-table"><thead><tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Sign-in</th><th scope="col"><span class="screen-reader-only">Actions</span></th></tr></thead>
           <tbody>@for (user of adminUsers; track user.id) {
-            <tr><td>{{ user.username }}</td><td>{{ user.admin ? 'Administrator' : 'Member' }}</td><td>{{ user.hasPassword ? 'Configured' : '—' }}</td></tr>
+            <tr>
+              <td>{{ user.username }}</td><td>{{ user.admin ? 'Administrator' : 'Member' }}</td>
+              <td>{{ user.hasPassword ? (user.hasOidc ? 'Password + SSO' : 'Password') : (user.hasOidc ? 'SSO' : '—') }}</td>
+              <td>@if (!user.admin) {
+                <button type="button" class="text-button delete" [disabled]="busy" [attr.aria-label]="'Delete ' + user.username" (click)="confirmDeleteUser(user)">Delete</button>
+              }</td>
+            </tr>
           }</tbody>
         </table>
       </section>
@@ -404,6 +410,15 @@
           <button class="secondary" type="button" (click)="dismissAccountModal()">Cancel</button>
         </div>
       </form>
+    </tracker-modal>
+  }
+  @if (accountModal === 'delete-user' && userToDelete; as user) {
+    <tracker-modal [title]="'Delete ' + user.username + '?'" [busy]="busy" [error]="error" (dismiss)="dismissAccountModal()">
+      <p>This removes the account and ends its active sessions. Automatic SSO registration for this account will be blocked.</p>
+      <div class="actions delete-confirmation">
+        <button class="danger" type="button" [disabled]="busy" (click)="deleteUser()">Delete account</button>
+        <button class="secondary" type="button" [disabled]="busy" (click)="dismissAccountModal()">Cancel</button>
+      </div>
     </tracker-modal>
   }
   @if (accountModal === 'user') {

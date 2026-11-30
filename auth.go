@@ -483,8 +483,9 @@ func (a *app) finishOIDC(w http.ResponseWriter, r *http.Request) {
 		err := a.db.QueryRowContext(ctx, `INSERT INTO identities(issuer,subject,user_id)
    SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM login_settings WHERE id=1 AND revision=?)
    AND EXISTS(SELECT 1 FROM sessions WHERE token=? AND user_id=? AND expires>?)
+   AND NOT EXISTS(SELECT 1 FROM blocked_oidc_identities WHERE issuer=? AND subject=?)
    ON CONFLICT(issuer,subject) DO UPDATE SET user_id=excluded.user_id WHERE identities.user_id=excluded.user_id
-   RETURNING user_id`, identity.Issuer, identity.Subject, linkUser.ID, s.Revision, parts[3], linkUser.ID, time.Now().Unix()).Scan(&id)
+   RETURNING user_id`, identity.Issuer, identity.Subject, linkUser.ID, s.Revision, parts[3], linkUser.ID, time.Now().Unix(), identity.Issuer, identity.Subject).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			redirectError()
 			return
@@ -524,6 +525,13 @@ func (a *app) oidcAccount(ctx context.Context, s loginSettings, issuer, subject,
 	if err := checkLoginRevision(tx, s.Revision); err != nil {
 		return 0, err
 	}
+	var blocked bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM blocked_oidc_identities WHERE issuer=? AND subject=?)`, issuer, subject).Scan(&blocked); err != nil {
+		return 0, err
+	}
+	if blocked {
+		return 0, sql.ErrNoRows
+	}
 	var id int64
 	err = tx.QueryRow(`SELECT user_id FROM identities WHERE issuer=? AND subject=?`, issuer, subject).Scan(&id)
 	if err == nil {
@@ -535,7 +543,14 @@ func (a *app) oidcAccount(ctx context.Context, s loginSettings, issuer, subject,
 	if !s.AutoRegister {
 		return 0, sql.ErrNoRows
 	}
-	if !usernamePattern.MatchString(preferred) {
+	if usernamePattern.MatchString(preferred) {
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM blocked_oidc_usernames WHERE username=?)`, preferred).Scan(&blocked); err != nil {
+			return 0, err
+		}
+		if blocked {
+			return 0, sql.ErrNoRows
+		}
+	} else {
 		preferred = "gift-user"
 	}
 	username := preferred

@@ -106,3 +106,11 @@ WHEN OLD.list_id <> NEW.list_id
 BEGIN
  DELETE FROM gift_order WHERE gift_id = NEW.id;
 END;
+CREATE TABLE IF NOT EXISTS blocked_oidc_identities (
+ issuer TEXT NOT NULL,
+ subject TEXT NOT NULL,
+ PRIMARY KEY (issuer, subject)
+);
+CREATE TABLE IF NOT EXISTS blocked_oidc_usernames (
+ username TEXT PRIMARY KEY COLLATE NOCASE
+);

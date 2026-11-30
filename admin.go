@@ -125,13 +125,8 @@ func (a *app) registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/login", a.requireAdmin(a.adminLoginSettings))
 	mux.HandleFunc("PUT /api/admin/login", a.requireAdmin(a.saveLoginSettings))
 	mux.HandleFunc("POST /api/admin/login/test", a.requireAdmin(a.testLoginProvider))
-	mux.HandleFunc("GET /api/admin/users", a.requireAdmin(func(w http.ResponseWriter, r *http.Request, _ account) {
-		rows, err := a.db.QueryContext(r.Context(), `SELECT id,username,EXISTS(SELECT 1 FROM instance_admin WHERE user_id=users.id),password IS NOT NULL FROM users ORDER BY username`)
-		users, err := collect(rows, err, func(row *sql.Rows, user *account) error {
-			return row.Scan(&user.ID, &user.Username, &user.Admin, &user.HasPassword)
-		})
-		result(w, users, err)
-	}))
+	mux.HandleFunc("GET /api/admin/users", a.requireAdmin(a.listAdminUsers))
+	mux.HandleFunc("DELETE /api/admin/users/{user}", a.requireAdmin(a.deleteAdminUser))
 	mux.HandleFunc("POST /api/admin/users", a.requireAdmin(func(w http.ResponseWriter, r *http.Request, _ account) {
 		var input struct{ Username, Password string }
 		if !decode(w, r, &input) {
