@@ -38,10 +38,10 @@
     </section>
   } @else if (screen === 'settings') {
     <div class="settings-heading"><h1>Settings</h1></div>
-    <nav class="settings-tabs" aria-label="Settings sections">
-      <button type="button" [class.active]="settingsTab === 'general'" [attr.aria-current]="settingsTab === 'general' ? 'page' : null" (click)="settingsTab = 'general'">General</button>
-      <button type="button" [class.active]="settingsTab === 'account'" [attr.aria-current]="settingsTab === 'account' ? 'page' : null" (click)="settingsTab = 'account'">User Details</button>
-      <button type="button" [class.active]="settingsTab === 'tax'" [attr.aria-current]="settingsTab === 'tax' ? 'page' : null" (click)="openTaxSettings()">Sales Tax</button>
+    <nav class="navigation-tabs settings-tabs" aria-label="Settings sections">
+      <button type="button" [attr.aria-current]="settingsTab === 'general' ? 'page' : null" (click)="settingsTab = 'general'">General</button>
+      <button type="button" [attr.aria-current]="settingsTab === 'account' ? 'page' : null" (click)="settingsTab = 'account'">User Details</button>
+      <button type="button" [attr.aria-current]="settingsTab === 'tax' ? 'page' : null" (click)="openTaxSettings()">Sales Tax</button>
     </nav>
     @if (settingsTab === 'general') {
       <section class="panel form-panel settings-panel">
@@ -49,7 +49,7 @@
         <form (ngSubmit)="saveTheme()">
           <div>
             <p class="settings-label" id="color-scheme-label">Color Scheme Preference</p>
-            <div class="settings-toggle" role="group" aria-labelledby="color-scheme-label">
+            <div class="segmented-control" role="group" aria-labelledby="color-scheme-label">
               @for (option of themeOptions; track option) {
                 <button type="button" [attr.aria-pressed]="selectedTheme === option" (click)="selectedTheme = option">{{ option | titlecase }}</button>
               }
@@ -89,9 +89,9 @@
     }
   } @else if (screen === 'admin' && session.user.admin) {
     <div class="settings-heading"><h1>Admin</h1></div>
-    <nav class="settings-tabs" aria-label="Admin sections">
-      <button type="button" [class.active]="adminTab === 'users'" [attr.aria-current]="adminTab === 'users' ? 'page' : null" (click)="adminTab = 'users'">Users</button>
-      <button type="button" [class.active]="adminTab === 'sso'" [attr.aria-current]="adminTab === 'sso' ? 'page' : null" (click)="adminTab = 'sso'">SSO Providers</button>
+    <nav class="navigation-tabs settings-tabs" aria-label="Admin sections">
+      <button type="button" [attr.aria-current]="adminTab === 'users' ? 'page' : null" (click)="adminTab = 'users'">Users</button>
+      <button type="button" [attr.aria-current]="adminTab === 'sso' ? 'page' : null" (click)="adminTab = 'sso'">SSO Providers</button>
     </nav>
     @if (adminTab === 'users') {
       <section class="panel form-panel settings-panel">
@@ -120,9 +120,9 @@
       </section>
     }
   } @else {
-    <nav class="tabs" aria-label="Gift views">
-      <button [class.active]="tab === 'lists'" [attr.aria-current]="tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="tab = 'lists'; chooseYear(year)">Gift lists</button>
-      <button [class.active]="tab === 'compare'" [attr.aria-current]="tab === 'compare' ? 'page' : null" [disabled]="busy" (click)="showComparison()">Compare years</button>
+    <nav class="navigation-tabs workspace-tabs" aria-label="Gift views">
+      <button [attr.aria-current]="tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="tab = 'lists'; chooseYear(year)">Gift lists</button>
+      <button [attr.aria-current]="tab === 'compare' ? 'page' : null" [disabled]="busy" (click)="showComparison()">Compare years</button>
     </nav>
     @if (tab === 'lists') {
       <div class="workspace">
@@ -130,9 +130,9 @@
           <div>
             <label for="year">Christmas year</label>
             <div class="year-control">
-              <button class="secondary" aria-label="Previous year" [disabled]="busy || year <= 1900" (click)="chooseYear(year - 1)">‹</button>
+              <button type="button" class="icon-button" aria-label="Previous year" [disabled]="busy || year <= 1900" (click)="chooseYear(year - 1)">‹</button>
               <input id="year" #yearInput type="number" min="1900" max="9999" list="known-years" [value]="year" (change)="yearInput.validity.valid && yearInput.value && chooseYear(yearInput.valueAsNumber)" [disabled]="busy">
-              <button class="secondary" aria-label="Next year" [disabled]="busy || year >= 9999" (click)="chooseYear(year + 1)">›</button>
+              <button type="button" class="icon-button" aria-label="Next year" [disabled]="busy || year >= 9999" (click)="chooseYear(year + 1)">›</button>
             </div>
             <datalist id="known-years">@for (option of years; track option) { <option [value]="option"></option> }</datalist>
           </div>
@@ -235,7 +235,7 @@
                     <div class="actions">
                       <button class="secondary" type="button" [disabled]="gift.recipients.length >= 20" (click)="addRecipient(gift)">+ Add Recipient</button>
                       @if (gift.recipients.length > 1) {
-                        <div class="settings-toggle" role="group" aria-label="Price distribution">
+                        <div class="segmented-control" role="group" aria-label="Price distribution">
                           <button type="button" [attr.aria-pressed]="gift.distribution === 'split'" (click)="gift.distribution = 'split'">Split</button>
                           <button type="button" [attr.aria-pressed]="gift.distribution === 'duplicate'" (click)="gift.distribution = 'duplicate'">Duplicate</button>
                         </div>
@@ -433,8 +433,11 @@
   @if (accountModal === 'sso' && loginSettings; as settings) {
     <tracker-modal [title]="settings.issuer ? 'Edit SSO Provider' : 'Add SSO Provider'" [busy]="busy" [error]="error" [notice]="notice" (dismiss)="dismissAccountModal()">
       <form (ngSubmit)="saveAdmin()">
-        <label class="checkbox"><input type="checkbox" name="password" [(ngModel)]="settings.password" [disabled]="busy"> Enable username and password</label>
-        <label class="checkbox"><input type="checkbox" name="enabled" [(ngModel)]="settings.enabled" [disabled]="busy"> Enable OIDC single sign-on</label>
+        <fieldset class="check-group">
+          <legend>Sign-in methods</legend>
+          <label class="check-field"><input type="checkbox" name="password" [(ngModel)]="settings.password" [disabled]="busy"> Enable username and password</label>
+          <label class="check-field"><input type="checkbox" name="enabled" [(ngModel)]="settings.enabled" [disabled]="busy"> Enable OIDC single sign-on</label>
+        </fieldset>
         <div class="fields">
           <label>Provider name <input name="providerName" [(ngModel)]="settings.name" maxlength="80" [disabled]="busy"></label>
           <label>Issuer URL <input name="issuer" type="url" [(ngModel)]="settings.issuer" maxlength="2000" [required]="settings.enabled" [disabled]="busy"></label>
@@ -442,7 +445,7 @@
           <label>Client secret <input name="clientSecret" type="password" [(ngModel)]="clientSecret" maxlength="4000" [placeholder]="settings.hasSecret ? 'Leave blank to keep the saved secret' : ''" autocomplete="new-password" [disabled]="busy"></label>
         </div>
         <label>Redirect URI <input [value]="settings.callbackUrl" readonly></label>
-        <label class="checkbox"><input type="checkbox" name="autoRegister" [(ngModel)]="settings.autoRegister" [disabled]="busy"> Create app accounts on first OIDC sign-in</label>
+        <label class="check-field"><input type="checkbox" name="autoRegister" [(ngModel)]="settings.autoRegister" [disabled]="busy"> Create app accounts on first OIDC sign-in</label>
         <div class="actions">
           <button class="primary" [disabled]="busy">Save sign-in settings</button>
           <button type="button" class="secondary" [disabled]="busy || !settings.issuer.trim()" (click)="testProvider()">Test connection</button>

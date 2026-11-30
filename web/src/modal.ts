@@ -8,7 +8,7 @@ import { AfterViewInit, Component, ElementRef, EventEmitter, Input, OnDestroy, O
       <div class="dialog-frame">
         <header class="dialog-heading">
           <h2>{{ title }}</h2>
-          <button class="dialog-close" type="button" aria-label="Close dialog" [disabled]="busy" (click)="dismiss.emit()">×</button>
+          <button class="icon-button" type="button" aria-label="Close dialog" [disabled]="busy" (click)="dismiss.emit()">×</button>
         </header>
         <div class="dialog-body">
           @if (error) { <p class="message error dialog-message" role="alert">{{ error }}</p> }

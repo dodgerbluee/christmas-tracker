@@ -16,7 +16,7 @@
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.json",
             "polyfills": ["zone.js"],
-            "styles": ["src/styles.css"],
+            "styles": ["src/styles.css", "src/controls.css"],
             "optimization": true
           }
         }
