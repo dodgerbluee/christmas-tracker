@@ -1,6 +1,16 @@
 <header class="masthead">
   <div class="shell masthead-inner">
     <a class="brand" href="/">Christmas <span>Gift List</span></a>
+    @if (session?.user && screen === 'home') {
+      <nav class="masthead-nav" aria-label="Gift views">
+        <button type="button" class="masthead-view" [attr.aria-current]="tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="switchView('lists')">Gift lists</button>
+        <button type="button" class="masthead-view" [attr.aria-current]="tab === 'compare' ? 'page' : null" [disabled]="busy" (click)="switchView('compare')">Compare years</button>
+        <select class="view-switch" aria-label="Gift view" [ngModel]="tab" (ngModelChange)="switchView($event)" [disabled]="busy">
+          <option value="lists">Lists</option>
+          <option value="compare">Compare</option>
+        </select>
+      </nav>
+    }
     @if (session?.user; as user) {
       <account-menu [username]="user.username" [admin]="user.admin" [avatar]="avatarUrl" [dark]="darkMode" (action)="accountAction($event)" />
     } @else {
@@ -120,10 +130,6 @@
       </section>
     }
   } @else {
-    <nav class="navigation-tabs workspace-tabs" aria-label="Gift views">
-      <button [attr.aria-current]="tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="tab = 'lists'; chooseYear(year)">Gift lists</button>
-      <button [attr.aria-current]="tab === 'compare' ? 'page' : null" [disabled]="busy" (click)="showComparison()">Compare years</button>
-    </nav>
     @if (tab === 'lists') {
       <div class="workspace">
         <div class="list-toolbar">
@@ -174,7 +180,74 @@
             }
           </div>
         </div>
+        @if (list; as mobileActive) {
+          <div class="mobile-list-bar">
+            <div class="mobile-list-context">
+              <h1>{{ mobileActive.group }} · {{ mobileActive.year }}</h1>
+              <p class="muted">{{ giftCount(gifts) }} {{ giftCount(gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
+              @if (mobileActive.role !== 'owner') { <p class="muted">Shared by {{ mobileActive.owner }} · {{ mobileActive.role | titlecase }}</p> }
+            </div>
+            <div class="mobile-list-actions">
+              <button class="secondary" type="button" #listOptionsTrigger [disabled]="busy" aria-haspopup="dialog" (click)="openListOptions(listOptionsTrigger)">List options<span class="summary-chevron" aria-hidden="true">▾</span></button>
+              @if (canEdit) { <button class="primary" type="button" [disabled]="busy" (click)="editGift()">+ Add gift</button> }
+            </div>
+          </div>
+        } @else if (!creating && !busy) {
+          <div class="mobile-list-bar">
+            <div class="mobile-list-context">
+              <h1>Gift lists</h1>
+              <p class="muted">Add a group to start a gift list for {{ year }}.</p>
+            </div>
+            <div class="mobile-list-actions">
+              <button class="secondary" type="button" #emptyOptionsTrigger [disabled]="busy" aria-haspopup="dialog" (click)="openListOptions(emptyOptionsTrigger)">List options<span class="summary-chevron" aria-hidden="true">▾</span></button>
+              <button class="primary" type="button" #createEmptyMobileTrigger [disabled]="busy" (click)="openCreateGroup(createEmptyMobileTrigger)">+ Add group</button>
+            </div>
+          </div>
+        }
         <div class="list-content">
+          @if (listOptionsOpen) {
+            <tracker-modal title="List options" [busy]="busy" (dismiss)="closeListOptions()">
+              <div class="options-fields">
+                <div class="toolbar-field">
+                  <label for="year-options">Year</label>
+                  <div class="year-control">
+                    <button type="button" class="icon-button" aria-label="Previous year" [disabled]="busy || year <= 1900" (click)="chooseYear(year - 1)">‹</button>
+                    <input id="year-options" #yearOptionsInput type="number" min="1900" max="9999" list="known-years" [value]="year" (change)="yearOptionsInput.validity.valid && yearOptionsInput.value && chooseYear(yearOptionsInput.valueAsNumber)" [disabled]="busy">
+                    <button type="button" class="icon-button" aria-label="Next year" [disabled]="busy || year >= 9999" (click)="chooseYear(year + 1)">›</button>
+                  </div>
+                </div>
+                <label>Group
+                  <select [ngModel]="list?.id ?? null" [disabled]="busy || (!ownedLists.length && !sharedLists.length)" (ngModelChange)="selectListById($event)">
+                    @if (!list) { <option [ngValue]="null" disabled>Select a group</option> }
+                    @if (ownedLists.length) {
+                      <optgroup label="My groups">
+                        @for (item of ownedLists; track item.id) { <option [ngValue]="item.id">{{ item.group }}</option> }
+                      </optgroup>
+                    }
+                    @if (sharedLists.length) {
+                      <optgroup label="Shared with me">
+                        @for (item of sharedLists; track item.id) { <option [ngValue]="item.id">{{ item.group }} · {{ item.owner }} · {{ item.year }}</option> }
+                      </optgroup>
+                    }
+                  </select>
+                </label>
+                @if (giftSections.length > 1) {
+                  <label>Jump to recipient
+                    <select #recipientJumpOptions (change)="jumpFromOptions(recipientJumpOptions)">
+                      <option value="">Choose recipient</option>
+                      @for (section of giftSections; track section.id) { <option [value]="section.id">{{ section.name }}</option> }
+                    </select>
+                  </label>
+                }
+                @if (list) {
+                  <div class="actions">
+                    @if (list.role === 'owner') { <button class="secondary" type="button" [disabled]="busy" (click)="openShareFromOptions()">Share</button> }
+                    <button class="secondary" type="button" [disabled]="busy" (click)="openCreateGroupFromOptions()">Add group to {{ year }}</button>
+                  </div>
+                }
+              </div>
+            </tracker-modal>
+          }
           @if (creating) {
             <tracker-modal [title]="'Add a group to ' + year" [busy]="busy" [error]="error" (dismiss)="closeCreateGroup()">
               <form (ngSubmit)="createList()">

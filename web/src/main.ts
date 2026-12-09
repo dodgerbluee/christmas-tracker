@@ -102,6 +102,9 @@ class App implements OnInit {
   creating = false;
   newGroup = '';
   newGroupId = 0;
+  listOptionsOpen = false;
+  private listOptionsTrigger?: HTMLElement;
+  private pendingRecipientJump?: number;
   private toolbarReturnTarget?: HTMLElement;
   draft?: GiftDraft;
   deleting?: Gift;
@@ -453,6 +456,9 @@ class App implements OnInit {
 
   private clearData() {
     this.dismissAccountModal();
+    this.listOptionsOpen = false;
+    this.listOptionsTrigger = undefined;
+    this.pendingRecipientJump = undefined;
     this.loginSettings = undefined;
     this.adminUsers = [];
     this.accountPreferences = undefined;
@@ -481,7 +487,66 @@ class App implements OnInit {
   get ownedLists() { return this.lists.filter(list => list.year === this.year && list.role === 'owner'); }
   get sharedLists() { return this.lists.filter(list => list.role !== 'owner'); }
   get owners() { return [...new Set(this.lists.map(list => list.owner))]; }
-  get hasOpenModal() { return this.creating || this.sharing || !!this.draft || this.linking || this.accountModal !== null; }
+  get hasOpenModal() { return this.creating || this.sharing || !!this.draft || this.linking || this.accountModal !== null || this.listOptionsOpen; }
+
+  switchView(view: 'lists' | 'compare') {
+    if (view === 'compare') return this.showComparison();
+    this.tab = 'lists';
+    return this.chooseYear(this.year);
+  }
+
+  openListOptions(trigger?: HTMLElement) {
+    this.listOptionsTrigger = trigger;
+    this.listOptionsOpen = true;
+  }
+
+  closeListOptions() {
+    if (!this.listOptionsOpen) return;
+    this.listOptionsOpen = false;
+    const jump = this.pendingRecipientJump;
+    this.pendingRecipientJump = undefined;
+    if (jump != null) {
+      // The options dialog locks page scroll while open, so jump only once it is gone.
+      this.afterOptionsClosed(() => {
+        const heading = document.getElementById('recipient-' + jump);
+        heading?.scrollIntoView({block: 'start'});
+        heading?.focus({preventScroll: true});
+      });
+      return;
+    }
+    const trigger = this.listOptionsTrigger;
+    this.afterOptionsClosed(() => trigger?.focus());
+  }
+
+  // rAF alone never runs while the document is hidden, so also resume on the next
+  // visibilitychange when the tab or window is in the background at close time.
+  private afterOptionsClosed(action: () => void) {
+    const run = () => requestAnimationFrame(action);
+    if (document.visibilityState === 'visible') run();
+    else document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') run();
+    }, { once: true });
+  }
+
+  jumpFromOptions(picker: HTMLSelectElement) {
+    if (!picker.value) return;
+    this.pendingRecipientJump = Number(picker.value);
+    picker.value = '';
+    this.closeListOptions();
+  }
+
+  // Fully close the options surface before launching another dialog so modals never stack.
+  openShareFromOptions() {
+    const trigger = this.listOptionsTrigger;
+    this.listOptionsOpen = false;
+    return this.showSharing(trigger);
+  }
+
+  openCreateGroupFromOptions() {
+    const trigger = this.listOptionsTrigger;
+    this.listOptionsOpen = false;
+    this.openCreateGroup(trigger);
+  }
 
   closeLink() { this.linking = false; this.linkPassword = ''; this.error = ''; }
   closeCreateGroup() { this.creating = false; this.newGroup = ''; this.newGroupId = 0; this.error = ''; this.restoreToolbarFocus(); }
