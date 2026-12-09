@@ -1,16 +1,6 @@
 <header class="masthead">
   <div class="shell masthead-inner">
     <a class="brand" href="/">Christmas <span>Gift List</span></a>
-    @if (session?.user && screen === 'home') {
-      <nav class="masthead-nav" aria-label="Gift views">
-        <button type="button" class="masthead-view" [attr.aria-current]="tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="switchView('lists')">Gift lists</button>
-        <button type="button" class="masthead-view" [attr.aria-current]="tab === 'compare' ? 'page' : null" [disabled]="busy" (click)="switchView('compare')">Compare years</button>
-        <select class="view-switch" aria-label="Gift view" [ngModel]="tab" (ngModelChange)="switchView($event)" [disabled]="busy">
-          <option value="lists">Lists</option>
-          <option value="compare">Compare</option>
-        </select>
-      </nav>
-    }
     @if (session?.user; as user) {
       <account-menu [username]="user.username" [admin]="user.admin" [avatar]="avatarUrl" [dark]="darkMode" (action)="accountAction($event)" />
     } @else {
@@ -130,8 +120,16 @@
       </section>
     }
   } @else {
-    @if (tab === 'lists') {
-      <div class="workspace">
+    <div class="workspace-controls">
+      <nav class="workspace-nav navigation-tabs" aria-label="Gift views">
+        <button type="button" [attr.aria-current]="tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="switchView('lists')">Gift lists</button>
+        <button type="button" [attr.aria-current]="tab === 'compare' ? 'page' : null" [disabled]="busy" (click)="switchView('compare')">Compare years</button>
+        <select class="view-switch" aria-label="Gift view" [ngModel]="tab" (ngModelChange)="switchView($event)" [disabled]="busy">
+          <option value="lists">Lists</option>
+          <option value="compare">Compare</option>
+        </select>
+      </nav>
+      @if (tab === 'lists') {
         <div class="list-toolbar">
           <div class="toolbar-field">
             <label for="year">Year</label>
@@ -180,28 +178,39 @@
             }
           </div>
         </div>
+        <div class="mobile-list-actions">
+          <button class="secondary" type="button" #listOptionsTrigger [disabled]="busy" aria-haspopup="dialog" (click)="openListOptions(listOptionsTrigger)">List options</button>
+          @if (canEdit) {
+            <button class="primary" type="button" [disabled]="busy" (click)="editGift()">+ Add gift</button>
+          } @else if (!list) {
+            <button #createEmptyMobileTrigger class="primary" type="button" [disabled]="busy" (click)="openCreateGroup(createEmptyMobileTrigger)">+ Add group</button>
+          }
+        </div>
+      } @else {
+        <h1 class="screen-reader-only">Compare years</h1>
+        <div class="filters workspace-compare-filters">
+          <label>List owner <select [(ngModel)]="compareOwner" [disabled]="busy" (ngModelChange)="loadComparison()">
+            @if (session.user; as user) { <option [value]="user.username">{{ user.username }}</option> }
+            @for (owner of owners; track owner) { @if (owner !== session.user.username) { <option [value]="owner">{{ owner }}</option> } }
+          </select></label>
+          <label>First year <select [(ngModel)]="leftYear" [disabled]="busy" (ngModelChange)="loadComparison()">@for (option of comparisonYears; track option) { <option [ngValue]="option">{{ option }}</option> }</select></label>
+          <label>Second year <select [(ngModel)]="rightYear" [disabled]="busy" (ngModelChange)="loadComparison()">@for (option of comparisonYears; track option) { <option [ngValue]="option">{{ option }}</option> }</select></label>
+          <label>Recipient <select [(ngModel)]="compareRecipient" [disabled]="busy"><option [ngValue]="0">All recipients</option>@for (person of comparison; track person.id) { <option [ngValue]="person.id">{{ person.recipient }}</option> }</select></label>
+        </div>
+      }
+    </div>
+    @if (tab === 'lists') {
+      <div class="workspace">
         @if (list; as mobileActive) {
           <div class="mobile-list-bar">
-            <div class="mobile-list-context">
-              <h1>{{ mobileActive.group }} · {{ mobileActive.year }}</h1>
-              <p class="muted">{{ giftCount(gifts) }} {{ giftCount(gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
-              @if (mobileActive.role !== 'owner') { <p class="muted">Shared by {{ mobileActive.owner }} · {{ mobileActive.role | titlecase }}</p> }
-            </div>
-            <div class="mobile-list-actions">
-              <button class="secondary" type="button" #listOptionsTrigger [disabled]="busy" aria-haspopup="dialog" (click)="openListOptions(listOptionsTrigger)">List options<span class="summary-chevron" aria-hidden="true">▾</span></button>
-              @if (canEdit) { <button class="primary" type="button" [disabled]="busy" (click)="editGift()">+ Add gift</button> }
-            </div>
+            <h1>{{ mobileActive.group }} · {{ mobileActive.year }}</h1>
+            <p class="muted">{{ giftCount(gifts) }} {{ giftCount(gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
+            @if (mobileActive.role !== 'owner') { <p class="muted">Shared by {{ mobileActive.owner }} · {{ mobileActive.role | titlecase }}</p> }
           </div>
         } @else if (!creating && !busy) {
           <div class="mobile-list-bar">
-            <div class="mobile-list-context">
-              <h1>Gift lists</h1>
-              <p class="muted">Add a group to start a gift list for {{ year }}.</p>
-            </div>
-            <div class="mobile-list-actions">
-              <button class="secondary" type="button" #emptyOptionsTrigger [disabled]="busy" aria-haspopup="dialog" (click)="openListOptions(emptyOptionsTrigger)">List options<span class="summary-chevron" aria-hidden="true">▾</span></button>
-              <button class="primary" type="button" #createEmptyMobileTrigger [disabled]="busy" (click)="openCreateGroup(createEmptyMobileTrigger)">+ Add group</button>
-            </div>
+            <h1>Gift lists</h1>
+            <p class="muted">Add a group to start a gift list for {{ year }}.</p>
           </div>
         }
         <div class="list-content">
@@ -429,16 +438,6 @@
         </div>
       </div>
     } @else {
-      <div class="heading"><h1>Compare years</h1></div>
-      <div class="panel filters">
-        <label>List owner <select [(ngModel)]="compareOwner" [disabled]="busy" (ngModelChange)="loadComparison()">
-          @if (session.user; as user) { <option [value]="user.username">{{ user.username }}</option> }
-          @for (owner of owners; track owner) { @if (owner !== session.user.username) { <option [value]="owner">{{ owner }}</option> } }
-        </select></label>
-        <label>First year <select [(ngModel)]="leftYear" [disabled]="busy" (ngModelChange)="loadComparison()">@for (option of comparisonYears; track option) { <option [ngValue]="option">{{ option }}</option> }</select></label>
-        <label>Second year <select [(ngModel)]="rightYear" [disabled]="busy" (ngModelChange)="loadComparison()">@for (option of comparisonYears; track option) { <option [ngValue]="option">{{ option }}</option> }</select></label>
-        <label>Recipient <select [(ngModel)]="compareRecipient" [disabled]="busy"><option [ngValue]="0">All recipients</option>@for (person of comparison; track person.id) { <option [ngValue]="person.id">{{ person.recipient }}</option> }</select></label>
-      </div>
       @for (person of visibleComparison; track person.id) {
         <section class="panel recipient">
           <div class="section-heading"><h2>{{ person.recipient }}</h2></div>
