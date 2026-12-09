@@ -127,8 +127,8 @@
     @if (tab === 'lists') {
       <div class="workspace">
         <div class="list-toolbar">
-          <div>
-            <label for="year">Christmas year</label>
+          <div class="toolbar-field">
+            <label for="year">Year</label>
             <div class="year-control">
               <button type="button" class="icon-button" aria-label="Previous year" [disabled]="busy || year <= 1900" (click)="chooseYear(year - 1)">‹</button>
               <input id="year" #yearInput type="number" min="1900" max="9999" list="known-years" [value]="year" (change)="yearInput.validity.valid && yearInput.value && chooseYear(yearInput.valueAsNumber)" [disabled]="busy">
@@ -136,7 +136,7 @@
             </div>
             <datalist id="known-years">@for (option of years; track option) { <option [value]="option"></option> }</datalist>
           </div>
-          <label>Group
+          <label class="toolbar-field">Group
             <select [ngModel]="list?.id ?? null" [disabled]="busy || (!ownedLists.length && !sharedLists.length)" (ngModelChange)="selectListById($event)">
               @if (!list) { <option [ngValue]="null" disabled>Select a group</option> }
               @if (ownedLists.length) {
@@ -151,15 +151,28 @@
               }
             </select>
           </label>
-          <button class="secondary" [disabled]="busy" (click)="creating = true">+ Add group to year</button>
           @if (giftSections.length > 1) {
-            <label class="mobile-recipient">Jump to recipient
+            <label class="toolbar-field">Jump to recipient
               <select #recipientJump (change)="jumpToRecipient(recipientJump)">
                 <option value="">Choose recipient</option>
                 @for (section of giftSections; track section.id) { <option [value]="section.id">{{ section.name }}</option> }
               </select>
             </label>
           }
+          <div class="toolbar-actions">
+            @if (list) {
+              <details class="group-actions" #groupActions (keydown.escape)="groupActions.open = false; groupActions.querySelector('summary')?.focus()">
+                <summary>Group actions<span class="summary-chevron" aria-hidden="true">▾</span></summary>
+                <div class="group-actions-menu">
+                  @if (list.role === 'owner') { <button type="button" [disabled]="busy" (click)="showSharing()">Share</button> }
+                  <button type="button" [disabled]="busy" (click)="creating = true">Add group to {{ year }}</button>
+                </div>
+              </details>
+              @if (canEdit) { <button class="primary" [disabled]="busy" (click)="editGift()">+ Add gift</button> }
+            } @else {
+              <button class="primary" [disabled]="busy" (click)="creating = true">+ Add group</button>
+            }
+          </div>
         </div>
         <div class="list-content">
           @if (creating) {
@@ -178,18 +191,11 @@
             </tracker-modal>
           }
           @if (list; as active) {
-            <div class="heading">
-              <div>
-                <p class="year-label">Christmas {{ active.year }}</p>
-                <h1>{{ active.group }}</h1>
-                @if (active.role !== 'owner') { <p class="muted">Shared by {{ active.owner }} · {{ active.role | titlecase }}</p> }
-              </div>
-              <div class="actions">
-                @if (active.role === 'owner') { <button class="secondary" [disabled]="busy" (click)="showSharing()">Share</button> }
-                @if (canEdit) { <button class="primary" [disabled]="busy" (click)="editGift()">+ Add gift</button> }
-              </div>
+            <div class="list-summary">
+              <h1>{{ active.group }}</h1>
+              <p class="muted">{{ giftCount(gifts) }} {{ giftCount(gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
+              @if (active.role !== 'owner') { <p class="muted">Shared by {{ active.owner }} · {{ active.role | titlecase }}</p> }
             </div>
-            <p class="list-summary muted">{{ giftCount(gifts) }} {{ giftCount(gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
             @if (sharing) {
               <tracker-modal [title]="'Share ' + active.group + ' for ' + active.year" [busy]="busy" [error]="error" [notice]="notice" (dismiss)="closeSharing()">
                 <form class="inline-form" (ngSubmit)="saveShare()">
@@ -344,7 +350,7 @@
             }
             </div>
           } @else if (!creating && !busy) {
-            <div class="heading"><div><p class="year-label">Christmas {{ year }}</p><h1>Gift lists</h1></div></div>
+            <h1 class="list-title">Gift lists</h1>
             <p class="panel empty">Add a group to start a gift list for {{ year }}.</p>
           }
         </div>
