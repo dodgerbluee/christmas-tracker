@@ -202,12 +202,13 @@ body:has(.tracker-dialog[open]) { overflow: hidden; }
   .avatar-menu { top: calc(100% + 5px); max-width: min(260px, 86vw); }
   .avatar-menu-item { min-height: 44px; }
   main { padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
-  .list-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .55rem; }
+  .list-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .55rem; position: relative; }
   .list-toolbar select { width: 100%; }
   .toolbar-actions { grid-column: 1 / -1; }
   .toolbar-actions > button { flex: 1; min-width: 0; }
-  .group-actions { flex: 1; }
+  .group-actions { position: static; flex: 1; }
   .group-actions summary { width: 100%; }
+  .group-actions-menu { left: 0; right: 0; min-width: 0; }
   .year-control { grid-template-columns: var(--control-size) minmax(2.8rem, 1fr) var(--control-size); gap: .2rem; }
   .recipient-grid h2 { scroll-margin-top: calc(var(--mobile-header-height) + env(safe-area-inset-top) + .75rem); }
   .tracker-dialog { max-height: calc(96dvh - env(safe-area-inset-top)); }
@@ -215,6 +216,10 @@ body:has(.tracker-dialog[open]) { overflow: hidden; }
   .settings-tabs button { padding-inline: .7rem; }
   .settings-table th, .settings-table td { padding-inline: .3rem; }
   .settings-row > div { min-width: 0; }
+}
+@media (max-width: 360px) {
+  /* Two columns leave the year field too narrow for four tabular digits beside the arrows. */
+  .list-toolbar > .toolbar-field:has(.year-control) { grid-column: 1 / -1; }
 }
 @media (max-width: 470px) {
   .username-role { display: none; }

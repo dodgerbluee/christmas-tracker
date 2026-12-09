@@ -164,13 +164,13 @@
               <details class="group-actions" #groupActions (keydown.escape)="groupActions.open = false; groupActions.querySelector('summary')?.focus()">
                 <summary>Group actions<span class="summary-chevron" aria-hidden="true">▾</span></summary>
                 <div class="group-actions-menu">
-                  @if (list.role === 'owner') { <button type="button" [disabled]="busy" (click)="showSharing()">Share</button> }
-                  <button type="button" [disabled]="busy" (click)="creating = true">Add group to {{ year }}</button>
+                  @if (list.role === 'owner') { <button #shareTrigger type="button" [disabled]="busy" (click)="showSharing(shareTrigger)">Share</button> }
+                  <button #createMenuTrigger type="button" [disabled]="busy" (click)="openCreateGroup(createMenuTrigger)">Add group to {{ year }}</button>
                 </div>
               </details>
               @if (canEdit) { <button class="primary" [disabled]="busy" (click)="editGift()">+ Add gift</button> }
             } @else {
-              <button class="primary" [disabled]="busy" (click)="creating = true">+ Add group</button>
+              <button #createEmptyTrigger class="primary" [disabled]="busy" (click)="openCreateGroup(createEmptyTrigger)">+ Add group</button>
             }
           </div>
         </div>
