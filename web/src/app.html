@@ -170,7 +170,7 @@
       <div class="workspace">
         <div class="list-content">
           @if (listOptionsOpen) {
-            <tracker-modal title="List options" [busy]="busy" (dismiss)="closeListOptions()">
+            <tracker-modal title="List options" [busy]="busy" [error]="error" (dismiss)="closeListOptions()">
               <div class="options-fields">
                 <div class="toolbar-field">
                   <label for="year-options">Year</label>
@@ -202,6 +202,21 @@
                       @for (section of giftSections; track section.id) { <option [value]="section.id">{{ section.name }}</option> }
                     </select>
                   </label>
+                }
+                @if (canEdit && giftSections.length > 1) {
+                  <div class="recipient-order">
+                    <h3>Recipient order</h3>
+                    @for (section of giftSections; track section.id; let i = $index) {
+                      <div class="order-row">
+                        <span>{{ i + 1 }}. {{ section.name }}</span>
+                        <button type="button" class="icon-button" [attr.aria-label]="'Move ' + section.name + ' up'"
+                          [disabled]="busy || $first" (click)="moveRecipient(section.id, i - 1)">↑</button>
+                        <button type="button" class="icon-button" [attr.aria-label]="'Move ' + section.name + ' down'"
+                          [disabled]="busy || $last" (click)="moveRecipient(section.id, i + 1)">↓</button>
+                      </div>
+                    }
+                    <span class="screen-reader-only" role="status">{{ orderMessage }}</span>
+                  </div>
                 }
                 @if (list) {
                   <div class="actions">
@@ -312,19 +327,20 @@
                       @if (!isStocking(gift)) { <label>Category <input name="category" [(ngModel)]="gift.category" maxlength="100"></label> }
                       <button class="secondary stocking-toggle" type="button" [attr.aria-pressed]="isStocking(gift)" (click)="toggleStocking(gift)">Stocking</button>
                     </div>
-                    @if (autoNumbered(gift.status)) {
+                    @if (autoNumbered(gift.status) || (gift.status === 'Unspecified' && editingGift?.numbered) || editingGift?.bundle?.number) {
                       <div class="number-info">
                         <strong>Gift number
                           @if (editingGift; as saved) {
-                            @if (autoNumbered(saved.status) && gift.recipients.length === 1 && gift.recipients[0].recipient === saved.recipient && gift.recipients[0].groupId === active.groupId) {
+                            @if (saved.numbered && gift.recipients.length === 1 && gift.recipients[0].recipient === saved.recipient && gift.recipients[0].groupId === active.groupId) {
                               {{ saved.giftNumber }}
                             }
                           }
                         </strong>
-                        <p class="muted">Assigned automatically by list order for each recipient.</p>
+                        <p class="muted">Assigned by gift order for this recipient.</p>
+                        @if (gift.giftNumber) { <p class="muted">Original label: {{ gift.giftNumber }}</p> }
                       </div>
                     } @else {
-                      <label>Gift number <input name="number" [(ngModel)]="gift.giftNumber" maxlength="100" placeholder="Automatic when purchased"></label>
+                      <label>Manual gift number <input name="number" [(ngModel)]="gift.giftNumber" maxlength="100" placeholder="Automatic when purchased"></label>
                     }
                   </div>
                   <label>Notes <textarea name="notes" [(ngModel)]="gift.notes" rows="2" maxlength="4000"></textarea></label>
@@ -340,14 +356,14 @@
                 </form>
                 } @else {
                   <div class="actions delete-confirmation">
-                    <p>Delete {{ deleting.name }}?</p>
+                    <p>Delete {{ deleting.name }}? @if (deleting.bundle) { Other items in this gift will be kept. }</p>
                     <button class="danger" [disabled]="busy" (click)="deleteGift(deleting)">Confirm delete</button>
                     <button class="secondary" (click)="deleting = undefined">Keep gift</button>
                   </div>
                 }
               </tracker-modal>
             }
-            <span class="screen-reader-only" id="gift-order-help">Drag within this recipient’s list, or use the Up and Down arrow keys.</span>
+            <span class="screen-reader-only" id="gift-order-help">Drop in the center to combine gifts, or at the edges to reorder. Use arrow keys to move, or select two gifts to combine.</span>
             <span class="screen-reader-only" role="status">{{ orderMessage }}</span>
             @if (selecting) {
               <div class="bulk-bar panel" role="group" aria-label="Update gift status">
@@ -359,13 +375,36 @@
                 </select>
                 <button class="primary" [disabled]="busy || !selectedGifts.size || !bulkStatus" (click)="applyStatus()">Apply</button>
                 <button class="secondary" [disabled]="busy" (click)="stopSelecting()">Cancel</button>
+                @if (combination; as pair) {
+                  <button class="secondary combine-selected" [disabled]="busy" (click)="moveGift(pair.gift, pair.target, 'combine')">Combine into one gift</button>
+                }
               </div>
             }
             <div class="recipient-grid" [class.selecting]="selecting">
-            @for (section of giftSections; track section.id; let i = $index) {
-              <section class="panel recipient">
-                <div class="section-heading">
-                  <gift-ornament [index]="i"/>
+            @let sections = giftSections;
+            @let reorderable = canEdit && !selecting && !busy && sections.length > 1;
+            @for (section of sections; track section.id; let i = $index) {
+              <section class="panel recipient" [attr.data-ornament]="section.ornament" [attr.data-recipient-id]="section.id"
+                [class.recipient-moving]="draggedRecipient === section.id" [class.recipient-target]="recipientTarget === section.id"
+                (dragover)="hoverRecipient($event, section.id)" (drop)="dropRecipient($event, i)">
+                <div class="section-heading" [attr.draggable]="!!reorderable"
+                  [attr.title]="reorderable ? 'Drag to reorder, or use Recipient order in List options' : null"
+                  (dragstart)="startRecipientDrag($event, section.id)" (dragend)="endRecipientDrag()">
+                  @if (canEdit && !selecting && sections.length > 1) {
+                    <button class="recipient-handle" #recipientHandle type="button" [attr.draggable]="!!reorderable" [disabled]="busy" [attr.aria-label]="'Reorder ' + section.name + ' in the list'"
+                      title="Drag to move this recipient, or click for list options"
+                      (click)="openListOptions(recipientHandle)"
+                      (keydown)="reorderRecipientKey($event, section.id, i)"
+                      (pointerdown)="startRecipientTouch($event, section.id)" (pointermove)="hoverRecipientTouch($event)"
+                      (pointerup)="endRecipientTouch($event)" (pointercancel)="$event.pointerType !== 'mouse' && endRecipientDrag()">
+                      <svg width="14" height="22" viewBox="0 0 14 22" fill="currentColor" aria-hidden="true">
+                        <circle cx="4" cy="4" r="1.8"/><circle cx="10" cy="4" r="1.8"/>
+                        <circle cx="4" cy="11" r="1.8"/><circle cx="10" cy="11" r="1.8"/>
+                        <circle cx="4" cy="18" r="1.8"/><circle cx="10" cy="18" r="1.8"/>
+                      </svg>
+                    </button>
+                  }
+                  <gift-ornament [index]="section.ornament"/>
                   <div><h2 tabindex="-1" [id]="'recipient-' + section.id">{{ section.name }}</h2>
                     <span>{{ giftCount(section.gifts) }} {{ giftCount(section.gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }}</span>
                   </div>
@@ -383,10 +422,25 @@
                 <table class="gift-table" [attr.aria-labelledby]="'recipient-' + section.id">
                   <tbody>
                     @for (gift of section.gifts; track gift.id) {
-                      <tr [class.selected]="selectedGifts.has(gift.id)" [attr.data-gift-id]="gift.id" (dragover)="hoverGift($event, gift)" (drop)="dropGift($event, gift)"
-                          [class.gift-dragging]="draggedGift?.id === gift.id" [class.split-gift]="gift.splitCount > 1"
-                          [class.drop-before]="dropTarget?.id === gift.id && !dropTarget?.after"
-                          [class.drop-after]="dropTarget?.id === gift.id && dropTarget?.after">
+                      @if (gift.bundle; as bundle) {
+                        @if (bundle.first === gift.id) {
+                          <tr class="bundle-header" (dragover)="hoverGift($event, gift)" (drop)="dropGift($event, gift)">
+                            <td><div class="bundle-summary">
+                              @if (bundle.number) { <span class="gift-number automatic"><span class="screen-reader-only">Gift number </span>{{ bundle.number }}</span> }
+                              <span>{{ bundle.count }} items · {{ bundle.total | currency }}{{ bundle.unpriced ? ' + unpriced' : '' }}</span>
+                              @if (canEdit && !selecting) {
+                                <button class="text-button" [disabled]="busy" (click)="separateGift(gift)">Separate</button>
+                              }
+                            </div></td>
+                          </tr>
+                        }
+                      }
+                      <tr [class.joined]="!!gift.bundle" [class.bundle-end]="gift.bundle?.last === gift.id"
+                          [class.selected]="selectedGifts.has(gift.id)" [attr.data-gift-id]="gift.id" (dragover)="hoverGift($event, gift)" (drop)="dropGift($event, gift)"
+                          [class.gift-dragging]="draggedGift && sameGift(draggedGift, gift)" [class.split-gift]="gift.splitCount > 1"
+                          [class.drop-before]="dropTarget?.id === gift.id && dropTarget?.mode === 'before'"
+                          [class.drop-after]="dropTarget?.id === gift.id && dropTarget?.mode === 'after'"
+                          [class.drop-combine]="dropTarget?.id === gift.id && dropTarget?.mode === 'combine'">
                         <td><div class="gift-name-cell">
                           @if (selecting) {
                             <label class="row-check">
@@ -396,7 +450,7 @@
                           } @else if (canEdit && section.gifts.length > 1) {
                             <button type="button" class="gift-handle" [attr.draggable]="!busy" [attr.aria-disabled]="busy"
                               [attr.aria-label]="'Reorder ' + gift.name" aria-describedby="gift-order-help"
-                              title="Drag or use the arrow keys to reorder"
+                              title="Drop in the center to combine, or at the edges to reorder"
                               (dragstart)="startGiftDrag($event, gift)" (dragend)="endGiftDrag()" (keydown)="reorderWithKey($event, gift)"
                               (pointerdown)="startTouchDrag($event, gift)" (pointermove)="hoverTouchGift($event)"
                               (pointerup)="endTouchDrag($event)" (pointercancel)="cancelTouchDrag($event)"
@@ -415,9 +469,15 @@
                               <span class="price">{{ gift.priceCents === null ? '—' : (gift.priceCents / 100 | currency) }}</span>
                             </div>
                             <div class="gift-meta">
-                              @if (gift.giftNumber) { <span class="gift-number"><span class="screen-reader-only">Gift number </span>{{ gift.giftNumber }}</span> }
+                              @if (gift.giftNumber && !gift.bundle?.number) {
+                                @if (gift.numbered) {
+                                  <span class="gift-number automatic"><span class="screen-reader-only">Gift number </span>{{ gift.giftNumber }}</span>
+                                } @else {
+                                  <span class="manual-number">Manual {{ gift.giftNumber }}</span>
+                                }
+                              }
                               @if (gift.status !== 'Unspecified') { <span class="status" [attr.data-status]="gift.status">{{ gift.status }}</span> }
-                              @if (gift.giver) { <span class="giver" [attr.title]="'From ' + gift.giver">{{ gift.giver }}</span> }
+                              @if (gift.giver) { <span class="giver" [attr.data-giver]="gift.giver.trim().toLowerCase()" [attr.title]="'From ' + gift.giver">{{ gift.giver }}</span> }
                               @if (gift.category && gift.category !== gift.status) { <span>{{ gift.category }}</span> }
                             </div>
                             @if (gift.notes) { <p class="gift-note">{{ gift.notes }}</p> }

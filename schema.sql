@@ -75,6 +75,12 @@ CREATE TABLE IF NOT EXISTS login_settings (
  client_id TEXT NOT NULL DEFAULT '',
  client_secret TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS recipient_order (
+ list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+ recipient_id INTEGER NOT NULL REFERENCES recipients(id) ON DELETE CASCADE,
+ position INTEGER NOT NULL,
+ PRIMARY KEY (list_id, recipient_id)
+);
 CREATE TABLE IF NOT EXISTS gift_order (
  gift_id INTEGER PRIMARY KEY REFERENCES gifts(id) ON DELETE CASCADE,
  position INTEGER NOT NULL
@@ -114,3 +120,22 @@ CREATE TABLE IF NOT EXISTS blocked_oidc_identities (
 CREATE TABLE IF NOT EXISTS blocked_oidc_usernames (
  username TEXT PRIMARY KEY COLLATE NOCASE
 );
+
+-- Items keep their existing prices, statuses, split flags and identities.
+CREATE TABLE IF NOT EXISTS gift_bundles (
+ gift_id INTEGER PRIMARY KEY REFERENCES gifts(id) ON DELETE CASCADE,
+ bundle_id INTEGER NOT NULL CHECK (bundle_id > 0)
+);
+CREATE INDEX IF NOT EXISTS bundle_members ON gift_bundles(bundle_id);
+CREATE TRIGGER IF NOT EXISTS detach_moved_gift
+AFTER UPDATE OF recipient_id, list_id ON gifts
+WHEN OLD.recipient_id <> NEW.recipient_id OR OLD.list_id <> NEW.list_id
+BEGIN
+ DELETE FROM gift_bundles WHERE gift_id=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS dissolve_single_item_bundle
+AFTER DELETE ON gift_bundles
+WHEN (SELECT count(*) FROM gift_bundles WHERE bundle_id=OLD.bundle_id)=1
+BEGIN
+ DELETE FROM gift_bundles WHERE bundle_id=OLD.bundle_id;
+END;

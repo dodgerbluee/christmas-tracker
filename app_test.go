@@ -589,3 +589,151 @@ func TestBulkGiftStatusIsAtomicAndPreservesDetails(t *testing.T) {
 	request(t, h, "PUT", route, `{"ids":[1,2],"status":"Wish List"}`, alice, 204)
 	check("Wish List", "")
 }
+
+func TestRecipientOrderAndDoubleDigitGiftNumbers(t *testing.T) {
+	a := testApp(t)
+	hash, err := passwordHash("recipient-order-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?),('bob',?);
+		INSERT INTO groups(id,owner,name) VALUES (1,1,'Kids');
+		INSERT INTO lists(id,group_id,owner,year) VALUES (1,1,1,2026),(2,1,1,2025);
+		INSERT INTO shares VALUES (1,2,'viewer');
+		INSERT INTO recipients(id,owner,name) VALUES (1,1,'Alex'),(2,1,'Jamie'),(3,1,'Sam');
+		WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<12)
+		INSERT INTO gifts(id,list_id,owner,recipient_id,name,status)
+		SELECT i,1,1,1,'Gift '||i,CASE WHEN i=5 THEN 'Idea' WHEN i%2=0 THEN 'Wrapped' ELSE 'Purchased' END FROM n;
+		INSERT INTO gifts(id,list_id,owner,recipient_id,name,status) VALUES
+		(13,1,1,2,'Book','Purchased'),(14,2,1,1,'Ball','Purchased'),
+		(15,2,1,2,'Train','Purchased'),(16,2,1,3,'Bike','Idea')`, hash, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	login := func(name string) *http.Cookie {
+		return sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"`+name+`","password":"recipient-order-test"}`, nil, 204))
+	}
+	alice, bob := login("alice"), login("bob")
+	read := func(list string) []gift {
+		t.Helper()
+		var rows []gift
+		if err := json.Unmarshal(request(t, h, "GET", "/api/lists/"+list+"/gifts", "", alice, 200).Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	const path = "/api/lists/1/recipient-order"
+	const reverse = `{"ids":[2,1]}`
+	request(t, h, "PUT", path, reverse, bob, 403)
+	request(t, h, "PUT", "/api/lists/1/gifts/12/order", `{"targetId":11}`, alice, 204)
+	before := read("1")
+	if len(before) != 13 || before[9].GiftNumber != "9" || before[10].ID != 12 || before[10].GiftNumber != "10" || before[11].ID != 11 || before[11].GiftNumber != "11" {
+		t.Fatalf("incorrect sequence after moving gifts: %+v", before)
+	}
+	request(t, h, "PUT", "/api/lists/1/shares", `{"username":"bob","role":"editor"}`, alice, 204)
+	request(t, h, "PUT", path, reverse, bob, 204)
+	for _, invalid := range []string{`{"ids":[1,1]}`, `{"ids":[1,3]}`, `{"ids":[1]}`} {
+		request(t, h, "PUT", path, invalid, alice, 409)
+	}
+	after := read("1")
+	if len(after) != 13 || after[0].ID != 13 || after[0].GiftNumber != "1" || !slices.Equal(after[1:], before[:12]) {
+		t.Fatalf("moving recipients changed gift order or numbers: %+v", after)
+	}
+	if other := read("2"); len(other) != 3 || other[0].RecipientID != 1 || other[1].RecipientID != 2 {
+		t.Fatalf("another year's order changed: %+v", other)
+	}
+}
+
+func TestMixedImportedAndPurchasedNumbers(t *testing.T) {
+	var items []gift
+	for _, label := range []string{"1", "2", "3", "7", "5", "9", "", "6", "", "", "", ""} {
+		status := "Unspecified"
+		if label == "" {
+			status = "Purchased"
+		}
+		items = append(items, gift{RecipientID: 1, giftInput: giftInput{Status: status, GiftNumber: label}})
+	}
+	items = append(items, gift{RecipientID: 2, giftInput: giftInput{Status: "Wrapped"}})
+	numberGifts(items)
+	for i, want := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "1"} {
+		if !items[i].Numbered || items[i].GiftNumber != want {
+			t.Fatalf("row %d got %+v, want number %s", i, items[i], want)
+		}
+	}
+	if items[3].Status != "Unspecified" || items[3].ManualGiftNumber != "7" {
+		t.Fatalf("lost stored label: %+v", items[3])
+	}
+}
+
+func TestCombineAndSeparateGifts(t *testing.T) {
+	a := testApp(t)
+	hash, err := passwordHash("combine-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?),('bob',?);
+		INSERT INTO groups(id,owner,name) VALUES (1,1,'Kids');
+		INSERT INTO lists(id,group_id,owner,year) VALUES (1,1,1,2026),(2,1,1,2025);
+		INSERT INTO recipients(id,owner,name) VALUES (1,1,'Alex'),(2,1,'Jamie');
+		INSERT INTO shares VALUES (1,2,'viewer');
+		INSERT INTO gifts(id,list_id,owner,recipient_id,name,status,price_cents) VALUES
+		(1,1,1,1,'Pencils','Idea',550),(2,1,1,1,'Puzzle','Wrapped',1200),
+		(3,1,1,1,'Notebook','Purchased',700),(4,1,1,2,'Train','Purchased',999),
+		(5,2,1,1,'Game','Idea',123);
+		INSERT INTO gift_flags(gift_id,split_count) VALUES (3,2)`, hash, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	login := func(name string) *http.Cookie {
+		return sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"`+name+`","password":"combine-test"}`, nil, 204))
+	}
+	alice, bob := login("alice"), login("bob")
+	const list = "/api/lists/1/gifts"
+	read := func() []gift {
+		t.Helper()
+		var rows []gift
+		if err := json.Unmarshal(request(t, h, "GET", list, "", alice, 200).Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	const join = `{"targetId":1,"combine":true}`
+	request(t, h, "PUT", list+"/3/order", join, bob, 403)
+	request(t, h, "PUT", list+"/4/order", join, alice, 409)
+	request(t, h, "PUT", list+"/3/order", `{"targetId":5,"combine":true}`, alice, 409)
+	request(t, h, "PUT", list+"/3/order", join, alice, 204)
+	rows := read()
+	if len(rows) != 4 || rows[0].BundleID == 0 || rows[0].BundleID != rows[1].BundleID ||
+		rows[0].GiftNumber != "1" || rows[1].GiftNumber != "1" || rows[2].GiftNumber != "2" || rows[3].GiftNumber != "1" ||
+		rows[0].Status != "Idea" || rows[1].Status != "Purchased" || rows[1].SplitCount != 2 ||
+		*rows[0].PriceCents != 550 || *rows[1].PriceCents != 700 {
+		t.Fatalf("combined rows: %+v", rows)
+	}
+	request(t, h, "PUT", list+"/3/order", join, alice, 409)
+	request(t, h, "PUT", list+"/3/order", `{"targetId":2,"after":true}`, alice, 204)
+	request(t, h, "PUT", list+"/status", `{"ids":[1],"status":"Wrapped"}`, alice, 204)
+	rows = read()
+	if rows[0].ID != 2 || rows[1].ID != 1 || rows[2].ID != 3 || rows[2].Status != "Purchased" ||
+		rows[1].GiftNumber != "2" || rows[2].GiftNumber != "2" {
+		t.Fatalf("moved rows: %+v", rows)
+	}
+	request(t, h, "DELETE", list+"/1/bundle", "", bob, 403)
+	request(t, h, "DELETE", list+"/1/bundle", "", alice, 204)
+	rows = read()
+	if len(rows) != 4 || rows[1].BundleID != 0 || rows[2].BundleID != 0 || rows[2].GiftNumber != "3" {
+		t.Fatalf("separated rows: %+v", rows)
+	}
+	request(t, h, "PUT", list+"/3/order", join, alice, 204)
+	request(t, h, "PUT", list+"/1", `{"recipient":"Jamie","name":"Pencils","status":"Wrapped"}`, alice, 204)
+	for _, g := range read() {
+		if g.BundleID != 0 {
+			t.Fatalf("moved to different recipient: %+v", g)
+		}
+	}
+	request(t, h, "PUT", list+"/3/order", `{"targetId":2,"combine":true}`, alice, 204)
+	request(t, h, "DELETE", list+"/2", "", alice, 204)
+	rows = read()
+	if len(rows) != 3 || rows[0].ID != 3 || rows[0].BundleID != 0 || rows[0].GiftNumber != "1" {
+		t.Fatalf("deleted one item: %+v", rows)
+	}
+}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -35,6 +34,8 @@ type gift struct {
 	ID               int64  `json:"id"`
 	RecipientID      int64  `json:"recipientId"`
 	SplitCount       int    `json:"splitCount"`
+	BundleID         int64  `json:"bundleId,omitempty"`
+	Numbered         bool   `json:"numbered,omitempty"`
 	ManualGiftNumber string `json:"manualGiftNumber,omitempty"`
 	giftInput
 }
@@ -108,10 +109,12 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 	auth("POST /api/groups", a.createGroup)
 	auth("GET /api/recipients", a.recipients)
 	list("GET /api/lists/{list}/gifts", "viewer", a.gifts)
+	list("PUT /api/lists/{list}/recipient-order", "editor", a.setRecipientOrder)
 	list("GET /api/lists/{list}/recipient-groups", "editor", a.recipientGroups)
 	list("POST /api/lists/{list}/gifts", "editor", a.saveGift)
 	list("PUT /api/lists/{list}/gifts/status", "editor", a.setGiftStatuses)
 	list("PUT /api/lists/{list}/gifts/{gift}", "editor", a.saveGift)
+	list("DELETE /api/lists/{list}/gifts/{gift}/bundle", "editor", a.separateGift)
 	list("PUT /api/lists/{list}/gifts/{gift}/order", "editor", a.moveGift)
 	list("DELETE /api/lists/{list}/gifts/{gift}", "editor", a.deleteGift)
 	list("GET /api/lists/{list}/shares", "owner", a.shares)
@@ -235,25 +238,53 @@ func (a *app) createList(w http.ResponseWriter, r *http.Request, user account) {
 func (a *app) gifts(w http.ResponseWriter, r *http.Request, tx *sql.Tx, id, owner int64, user account) {
 	rows, err := tx.Query(`SELECT g.id,g.recipient_id,r.name,g.name,g.price_cents,
    CASE WHEN COALESCE(f.wish_list,lower(g.category)='wish list') THEN 'Wish List' ELSE g.status END,
-   g.giver,g.category,g.notes,g.gift_number,COALESCE(f.split_count,0)
+   g.giver,g.category,g.notes,g.gift_number,COALESCE(f.split_count,0),COALESCE(b.bundle_id,0)
   FROM gifts g JOIN recipients r ON r.id=g.recipient_id LEFT JOIN gift_order o ON o.gift_id=g.id
   LEFT JOIN gift_flags f ON f.gift_id=g.id
-  WHERE g.list_id=? ORDER BY r.name, o.position IS NULL, o.position, g.id`, id)
+  LEFT JOIN gift_bundles b ON b.gift_id=g.id
+  LEFT JOIN recipient_order ro ON ro.list_id=g.list_id AND ro.recipient_id=g.recipient_id
+  WHERE g.list_id=? ORDER BY ro.position IS NULL, ro.position, r.name, o.position IS NULL, o.position, g.id`, id)
 	values, err := collect(rows, err, func(r *sql.Rows, v *gift) error {
-		return r.Scan(&v.ID, &v.RecipientID, &v.Recipient, &v.Name, &v.PriceCents, &v.Status, &v.Giver, &v.Category, &v.Notes, &v.GiftNumber, &v.SplitCount)
+		return r.Scan(&v.ID, &v.RecipientID, &v.Recipient, &v.Name, &v.PriceCents, &v.Status, &v.Giver, &v.Category, &v.Notes, &v.GiftNumber, &v.SplitCount, &v.BundleID)
 	})
 	// Derive numbers from the same order the list displays. Keep imported
 	// labels separate so editing a gift never freezes its current position.
-	counts := make(map[int64]int)
-	for i := range values {
-		g := &values[i]
-		if g.Status == "Purchased" || g.Status == "Wrapped" {
-			counts[g.RecipientID]++
-			g.ManualGiftNumber = g.GiftNumber
-			g.GiftNumber = strconv.Itoa(counts[g.RecipientID])
+	numberGifts(values)
+	result(w, values, err)
+}
+
+func (a *app) setRecipientOrder(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
+	var input struct {
+		IDs []int64 `json:"ids"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	rows, err := tx.Query(`SELECT DISTINCT recipient_id FROM gifts WHERE list_id=?`, list)
+	ids, err := collect(rows, err, func(row *sql.Rows, id *int64) error { return row.Scan(id) })
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	// Require a permutation of this list's current recipients, including shared lists.
+	slices.Sort(ids)
+	sorted := slices.Clone(input.IDs)
+	slices.Sort(sorted)
+	if len(ids) == 0 || !slices.Equal(ids, sorted) {
+		problem(w, 409, "The recipients have changed. Refresh the list and try again.")
+		return
+	}
+	if _, err := tx.Exec(`DELETE FROM recipient_order WHERE list_id=?`, list); err != nil {
+		serverError(w, err)
+		return
+	}
+	for position, id := range input.IDs {
+		if _, err := tx.Exec(`INSERT INTO recipient_order(list_id,recipient_id,position) VALUES (?,?,?)`, list, id, position); err != nil {
+			serverError(w, err)
+			return
 		}
 	}
-	result(w, values, err)
+	finish(w, tx, nil)
 }
 
 func (a *app) setGiftStatuses(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
@@ -282,60 +313,6 @@ func (a *app) setGiftStatuses(w http.ResponseWriter, r *http.Request, tx *sql.Tx
 				ON CONFLICT(gift_id) DO UPDATE SET wish_list=excluded.wish_list`, updated, wish)
 		}
 		if err != nil {
-			serverError(w, err)
-			return
-		}
-	}
-	finish(w, tx, nil)
-}
-
-func (a *app) moveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
-	id, ok := pathID(w, r, "gift")
-	if !ok {
-		return
-	}
-	var input struct {
-		TargetID int64 `json:"targetId"`
-		After    bool  `json:"after"`
-	}
-	if !decode(w, r, &input) {
-		return
-	}
-	if input.TargetID <= 0 || input.TargetID == id {
-		problem(w, 400, "Choose a different gift to move next to")
-		return
-	}
-	var recipient int64
-	err := tx.QueryRow(`SELECT recipient_id FROM gifts WHERE list_id=? AND id=?`, list, id).Scan(&recipient)
-	if errors.Is(err, sql.ErrNoRows) {
-		problem(w, 404, "Gift not found")
-		return
-	}
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	rows, err := tx.Query(`SELECT g.id FROM gifts g LEFT JOIN gift_order o ON o.gift_id=g.id
-  WHERE g.list_id=? AND g.recipient_id=? ORDER BY o.position IS NULL,o.position,g.id`, list, recipient)
-	ids, err := collect(rows, err, func(row *sql.Rows, id *int64) error { return row.Scan(id) })
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	from := slices.Index(ids, id)
-	ids = slices.Delete(ids, from, from+1)
-	target := slices.Index(ids, input.TargetID)
-	if target < 0 {
-		problem(w, 409, "Both gifts must still belong to the same recipient and list")
-		return
-	}
-	if input.After {
-		target++
-	}
-	ids = slices.Insert(ids, target, id)
-	for position, giftID := range ids {
-		if _, err := tx.Exec(`INSERT INTO gift_order(gift_id,position) VALUES (?,?)
-   ON CONFLICT(gift_id) DO UPDATE SET position=excluded.position`, giftID, position); err != nil {
 			serverError(w, err)
 			return
 		}
