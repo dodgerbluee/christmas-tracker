@@ -492,3 +492,100 @@ func TestDeletingAdminUserEndsAccessAndBlocksSSORegistration(t *testing.T) {
 		}
 	}
 }
+
+func TestGiftNumbersFollowPurchaseStatusAndRecipientOrder(t *testing.T) {
+	a := testApp(t)
+	hash, err := passwordHash("numbering-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?);
+		INSERT INTO groups(id,owner,name) VALUES (1,1,'Kids');
+		INSERT INTO lists(id,group_id,owner,year) VALUES (1,1,1,2026);
+		INSERT INTO recipients(id,owner,name) VALUES (1,1,'Alex'),(2,1,'Jamie');
+		INSERT INTO gifts(id,list_id,owner,recipient_id,name,status,gift_number) VALUES
+		(1,1,1,1,'Book','Idea',''),(2,1,1,1,'Puzzle','Wrapped',''),
+		(3,1,1,1,'Bike','Unspecified','A7'),(4,1,1,1,'Ball','Purchased',''),
+		(5,1,1,2,'Train','Purchased','')`, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	alice := sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"alice","password":"numbering-test"}`, nil, 204))
+	const list = "/api/lists/1/gifts"
+	check := func(want ...string) {
+		t.Helper()
+		var rows []gift
+		if err := json.Unmarshal(request(t, h, "GET", list, "", alice, 200).Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, row := range rows {
+			got = append(got, row.Name+"#"+row.GiftNumber)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	check("Book#", "Puzzle#1", "Bike#A7", "Ball#2", "Train#1")
+	request(t, h, "PUT", list+"/1", `{"recipient":"Alex","name":"Book","status":"Purchased"}`, alice, 204)
+	check("Book#1", "Puzzle#2", "Bike#A7", "Ball#3", "Train#1")
+	request(t, h, "PUT", list+"/4/order", `{"targetId":1}`, alice, 204)
+	check("Ball#1", "Book#2", "Puzzle#3", "Bike#A7", "Train#1")
+	request(t, h, "PUT", list+"/1", `{"recipient":"Alex","name":"Book","status":"Wish List"}`, alice, 204)
+	check("Ball#1", "Book#", "Puzzle#2", "Bike#A7", "Train#1")
+	request(t, h, "DELETE", list+"/4", "", alice, 204)
+	check("Book#", "Puzzle#1", "Bike#A7", "Train#1")
+}
+
+func TestBulkGiftStatusIsAtomicAndPreservesDetails(t *testing.T) {
+	a := testApp(t)
+	hash, err := passwordHash("bulk-update-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?),('bob',?);
+		INSERT INTO groups(id,owner,name) VALUES (1,1,'Kids');
+		INSERT INTO lists(id,group_id,owner,year) VALUES (1,1,1,2026),(2,1,1,2025);
+		INSERT INTO shares VALUES (1,2,'viewer');
+		INSERT INTO recipients(id,owner,name) VALUES (1,1,'Alex'),(2,1,'Jamie');
+		INSERT INTO gifts(id,list_id,owner,recipient_id,name,status,price_cents) VALUES
+		(1,1,1,1,'Book','Idea',100),(2,1,1,2,'Book','Idea',101),(3,2,1,1,'Game','Idea',200);
+		INSERT INTO gift_flags(gift_id,wish_list,split_count) VALUES (1,1,2),(2,1,2)`, hash, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	login := func(name string) *http.Cookie {
+		return sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"`+name+`","password":"bulk-update-test"}`, nil, 204))
+	}
+	alice, bob := login("alice"), login("bob")
+	const list = "/api/lists/1/gifts"
+	const route = list + "/status"
+	const purchase = `{"ids":[1,2],"status":"Purchased"}`
+	check := func(status, number string) {
+		t.Helper()
+		var rows []gift
+		if err := json.Unmarshal(request(t, h, "GET", list, "", alice, 200).Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 2 {
+			t.Fatalf("got %d gifts", len(rows))
+		}
+		for i, g := range rows {
+			if g.Status != status || g.GiftNumber != number || g.SplitCount != 2 || g.PriceCents == nil || *g.PriceCents != int64(100+i) {
+				t.Fatalf("unexpected gift %+v", g)
+			}
+		}
+	}
+	request(t, h, "PUT", route, purchase, bob, 403)
+	request(t, h, "PUT", route, `{"ids":[1],"status":"Invalid"}`, alice, 400)
+	request(t, h, "PUT", route, `{"ids":[],"status":"Idea"}`, alice, 400)
+	request(t, h, "PUT", route, `{"ids":[1,3],"status":"Purchased"}`, alice, 409)
+	check("Wish List", "")
+	request(t, h, "PUT", "/api/lists/1/shares", `{"username":"bob","role":"editor"}`, alice, 204)
+	request(t, h, "PUT", route, purchase, bob, 204)
+	check("Purchased", "1")
+	request(t, h, "PUT", route, `{"ids":[1,2],"status":"Wrapped"}`, alice, 204)
+	check("Wrapped", "1")
+	request(t, h, "PUT", route, `{"ids":[1,2],"status":"Wish List"}`, alice, 204)
+	check("Wish List", "")
+}

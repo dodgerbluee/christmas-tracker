@@ -25,7 +25,7 @@ interface GiftDetails {
   recipient: string; name: string; priceCents: number | null; status: GiftStatus;
   giver: string; category: string; notes: string; giftNumber: string;
 }
-interface Gift extends GiftDetails { id: number; recipientId: number; splitCount: number }
+interface Gift extends GiftDetails { id: number; recipientId: number; splitCount: number; manualGiftNumber?: string }
 interface Placement { recipient: string; groupId: number }
 interface GiftRecipient extends Placement { groupChosen: boolean }
 type Distribution = 'split' | 'duplicate';
@@ -112,6 +112,9 @@ class App implements OnInit {
   draggedGift?: Gift;
   private touchPointer?: number;
   dropTarget?: { id: number; after: boolean };
+  selecting = false;
+  selectedGifts = new Set<number>();
+  bulkStatus: GiftStatus | '' = '';
   orderMessage = '';
   leftYear = this.currentYear - 1;
   rightYear = this.currentYear;
@@ -584,6 +587,7 @@ class App implements OnInit {
   }
 
   private closeEditors() {
+    this.stopSelecting();
     this.endGiftDrag();
     this.orderMessage = '';
     const hadToolbarDialog = this.sharing || this.creating;
@@ -689,13 +693,48 @@ class App implements OnInit {
 
   toggleStocking(gift: GiftDraft) { gift.category = this.isStocking(gift) ? '' : 'Stocking'; }
 
+  stopSelecting() {
+    this.selecting = false;
+    this.selectedGifts.clear();
+    this.bulkStatus = '';
+  }
+
+  toggleSelection(gifts: Gift[], checked: boolean) {
+    for (const gift of gifts) {
+      if (checked) this.selectedGifts.add(gift.id);
+      else this.selectedGifts.delete(gift.id);
+    }
+  }
+
+  selectedCount(gifts: Gift[]) {
+    return gifts.filter(gift => this.selectedGifts.has(gift.id)).length;
+  }
+
+  applyStatus() {
+    if (!this.list || !this.canEdit || !this.bulkStatus || !this.selectedGifts.size) return;
+    const path = '/lists/' + this.list.id + '/gifts';
+    const ids = [...this.selectedGifts];
+    const status = this.bulkStatus;
+    return this.act(async () => {
+      await api(path + '/status', 'PUT', { ids, status });
+      this.gifts = await api<Gift[]>(path);
+      this.stopSelecting();
+      this.orderMessage = `${ids.length} ${ids.length === 1 ? 'gift' : 'gifts'} marked ${status}.`;
+    });
+  }
+
+  autoNumbered(status: GiftStatus) {
+    return status === 'Purchased' || status === 'Wrapped';
+  }
+
   editGift(gift?: Gift, recipient = '') {
     this.addedTax = undefined;
     this.deleting = undefined;
     this.draft = {
       id: gift?.id, name: gift?.name ?? '', status: gift?.status ?? 'Idea',
       price: gift?.priceCents == null ? null : gift.priceCents / 100,
-      giver: gift?.giver ?? '', category: gift?.category ?? '', notes: gift?.notes ?? '', giftNumber: gift?.giftNumber ?? '',
+      giver: gift?.giver ?? '', category: gift?.category ?? '', notes: gift?.notes ?? '',
+      giftNumber: gift && this.autoNumbered(gift.status) ? gift.manualGiftNumber ?? '' : gift?.giftNumber ?? '',
       recipients: [{recipient: gift?.recipient ?? recipient, groupId: this.list?.groupId ?? 0, groupChosen: false}],
       distribution: 'split'
     };
@@ -846,9 +885,8 @@ class App implements OnInit {
     if (!list) return;
     return this.act(async () => {
       await api('/lists/' + list.id + '/gifts/' + gift.id, 'DELETE');
-      this.gifts = this.gifts.filter(item => item.id !== gift.id);
-      this.deleting = undefined;
-      this.draft = undefined;
+      this.closeGift();
+      this.gifts = await api<Gift[]>('/lists/' + list.id + '/gifts');
     });
   }
 

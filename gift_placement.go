@@ -31,6 +31,17 @@ func (a *app) recipientGroups(w http.ResponseWriter, r *http.Request, tx *sql.Tx
 	result(w, values, err)
 }
 
+func storedGiftStatus(status string) (stored string, wish, valid bool) {
+	switch status {
+	case "Wish List":
+		return "Idea", true, true
+	case "Idea", "Purchased", "Wrapped", "Unspecified":
+		return status, false, true
+	default:
+		return "", false, false
+	}
+}
+
 func (a *app) saveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
 	var input giftSave
 	if !decode(w, r, &input) {
@@ -41,12 +52,8 @@ func (a *app) saveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list,
 		problem(w, 400, "Enter a gift name")
 		return
 	}
-	wish := input.Status == "Wish List"
-	switch input.Status {
-	case "Wish List":
-		input.Status = "Idea"
-	case "Idea", "Purchased", "Wrapped", "Unspecified":
-	default:
+	status, wish, ok := storedGiftStatus(input.Status)
+	if !ok {
 		problem(w, 400, "Choose a valid status")
 		return
 	}
@@ -135,11 +142,11 @@ func (a *app) saveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list,
 		var giftID int64
 		if index == 0 && existingID != 0 {
 			err = tx.QueryRow(`UPDATE gifts SET list_id=?,recipient_id=?,name=?,price_cents=?,status=?,giver=?,category=?,notes=?,gift_number=?
-				WHERE list_id=? AND id=? RETURNING id`, target, recipient, input.Name, price, input.Status,
+				WHERE list_id=? AND id=? RETURNING id`, target, recipient, input.Name, price, status,
 				input.Giver, input.Category, input.Notes, input.GiftNumber, list, existingID).Scan(&giftID)
 		} else {
 			err = tx.QueryRow(`INSERT INTO gifts(list_id,owner,recipient_id,name,price_cents,status,giver,category,notes,gift_number)
-				VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id`, target, owner, recipient, input.Name, price, input.Status,
+				VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id`, target, owner, recipient, input.Name, price, status,
 				input.Giver, input.Category, input.Notes, input.GiftNumber).Scan(&giftID)
 		}
 		if err == nil {

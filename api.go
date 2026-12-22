@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -31,9 +32,10 @@ type giftInput struct {
 	GiftNumber string `json:"giftNumber"`
 }
 type gift struct {
-	ID          int64 `json:"id"`
-	RecipientID int64 `json:"recipientId"`
-	SplitCount  int   `json:"splitCount"`
+	ID               int64  `json:"id"`
+	RecipientID      int64  `json:"recipientId"`
+	SplitCount       int    `json:"splitCount"`
+	ManualGiftNumber string `json:"manualGiftNumber,omitempty"`
 	giftInput
 }
 type share struct {
@@ -108,6 +110,7 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 	list("GET /api/lists/{list}/gifts", "viewer", a.gifts)
 	list("GET /api/lists/{list}/recipient-groups", "editor", a.recipientGroups)
 	list("POST /api/lists/{list}/gifts", "editor", a.saveGift)
+	list("PUT /api/lists/{list}/gifts/status", "editor", a.setGiftStatuses)
 	list("PUT /api/lists/{list}/gifts/{gift}", "editor", a.saveGift)
 	list("PUT /api/lists/{list}/gifts/{gift}/order", "editor", a.moveGift)
 	list("DELETE /api/lists/{list}/gifts/{gift}", "editor", a.deleteGift)
@@ -239,7 +242,51 @@ func (a *app) gifts(w http.ResponseWriter, r *http.Request, tx *sql.Tx, id, owne
 	values, err := collect(rows, err, func(r *sql.Rows, v *gift) error {
 		return r.Scan(&v.ID, &v.RecipientID, &v.Recipient, &v.Name, &v.PriceCents, &v.Status, &v.Giver, &v.Category, &v.Notes, &v.GiftNumber, &v.SplitCount)
 	})
+	// Derive numbers from the same order the list displays. Keep imported
+	// labels separate so editing a gift never freezes its current position.
+	counts := make(map[int64]int)
+	for i := range values {
+		g := &values[i]
+		if g.Status == "Purchased" || g.Status == "Wrapped" {
+			counts[g.RecipientID]++
+			g.ManualGiftNumber = g.GiftNumber
+			g.GiftNumber = strconv.Itoa(counts[g.RecipientID])
+		}
+	}
 	result(w, values, err)
+}
+
+func (a *app) setGiftStatuses(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
+	var input struct {
+		IDs    []int64 `json:"ids"`
+		Status string  `json:"status"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	status, wish, ok := storedGiftStatus(input.Status)
+	if !ok || len(input.IDs) == 0 {
+		problem(w, 400, "Choose gifts and a valid status")
+		return
+	}
+	// Update only status fields. A missing or moved gift rolls back the entire selection.
+	for _, id := range input.IDs {
+		var updated int64
+		err := tx.QueryRow(`UPDATE gifts SET status=? WHERE list_id=? AND id=? RETURNING id`, status, list, id).Scan(&updated)
+		if errors.Is(err, sql.ErrNoRows) {
+			problem(w, 409, "A selected gift is no longer in this list. Refresh and try again.")
+			return
+		}
+		if err == nil {
+			_, err = tx.Exec(`INSERT INTO gift_flags(gift_id,wish_list) VALUES (?,?)
+				ON CONFLICT(gift_id) DO UPDATE SET wish_list=excluded.wish_list`, updated, wish)
+		}
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+	}
+	finish(w, tx, nil)
 }
 
 func (a *app) moveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {

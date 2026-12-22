@@ -14,7 +14,7 @@
 </header>
 
 <main class="shell">
-  @if (error && !hasOpenModal) { <p class="message error" role="alert">{{ error }}</p> }
+  @if (error && !hasOpenModal && !(selecting && screen === 'home' && tab === 'lists')) { <p class="message error" role="alert">{{ error }}</p> }
   @if (notice && !hasOpenModal) { <p class="message" role="status">{{ notice }}</p> }
   @if (!session) {
     @if (busy) { <p role="status">Loading…</p> }
@@ -141,7 +141,15 @@
               <button class="secondary share" #shareTrigger [disabled]="busy" (click)="showSharing(shareTrigger)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M5 11H3v10h18V11h-2"/></svg>Share</button>
             }
             @if (canEdit) {
-              <button class="primary" [disabled]="busy" (click)="editGift()">＋ Add gift</button>
+              @if (gifts.length) {
+                <button class="secondary select-mode" [attr.aria-pressed]="selecting" [disabled]="busy" (click)="selecting ? stopSelecting() : selecting = true">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/></svg>
+                  Select<span class="screen-reader-only"> gifts</span>
+                </button>
+              }
+              @if (!selecting) {
+                <button class="primary" [disabled]="busy" (click)="editGift()">＋ Add gift</button>
+              }
             }
           </div>
         </div>
@@ -304,7 +312,20 @@
                       @if (!isStocking(gift)) { <label>Category <input name="category" [(ngModel)]="gift.category" maxlength="100"></label> }
                       <button class="secondary stocking-toggle" type="button" [attr.aria-pressed]="isStocking(gift)" (click)="toggleStocking(gift)">Stocking</button>
                     </div>
-                    <label>Gift number <input name="number" [(ngModel)]="gift.giftNumber" maxlength="100"></label>
+                    @if (autoNumbered(gift.status)) {
+                      <div class="number-info">
+                        <strong>Gift number
+                          @if (editingGift; as saved) {
+                            @if (autoNumbered(saved.status) && gift.recipients.length === 1 && gift.recipients[0].recipient === saved.recipient && gift.recipients[0].groupId === active.groupId) {
+                              {{ saved.giftNumber }}
+                            }
+                          }
+                        </strong>
+                        <p class="muted">Assigned automatically by list order for each recipient.</p>
+                      </div>
+                    } @else {
+                      <label>Gift number <input name="number" [(ngModel)]="gift.giftNumber" maxlength="100" placeholder="Automatic when purchased"></label>
+                    }
                   </div>
                   <label>Notes <textarea name="notes" [(ngModel)]="gift.notes" rows="2" maxlength="4000"></textarea></label>
                   <div class="actions">
@@ -328,7 +349,19 @@
             }
             <span class="screen-reader-only" id="gift-order-help">Drag within this recipient’s list, or use the Up and Down arrow keys.</span>
             <span class="screen-reader-only" role="status">{{ orderMessage }}</span>
-            <div class="recipient-grid">
+            @if (selecting) {
+              <div class="bulk-bar panel" role="group" aria-label="Update gift status">
+                @if (error) { <p role="alert" class="message error">{{ error }}</p> }
+                <strong aria-live="polite">{{ selectedGifts.size }} selected</strong>
+                <select aria-label="Mark selected gifts as" [(ngModel)]="bulkStatus" [disabled]="busy">
+                  <option value="" disabled>Mark as…</option>
+                  @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
+                </select>
+                <button class="primary" [disabled]="busy || !selectedGifts.size || !bulkStatus" (click)="applyStatus()">Apply</button>
+                <button class="secondary" [disabled]="busy" (click)="stopSelecting()">Cancel</button>
+              </div>
+            }
+            <div class="recipient-grid" [class.selecting]="selecting">
             @for (section of giftSections; track section.id; let i = $index) {
               <section class="panel recipient">
                 <div class="section-heading">
@@ -336,19 +369,31 @@
                   <div><h2 tabindex="-1" [id]="'recipient-' + section.id">{{ section.name }}</h2>
                     <span>{{ giftCount(section.gifts) }} {{ giftCount(section.gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }}</span>
                   </div>
-                  @if (canEdit) {
+                  @if (selecting) {
+                    @let count = selectedCount(section.gifts);
+                    <label class="section-check">
+                      <input #all type="checkbox" [attr.aria-label]="'Select all gifts for ' + section.name" [disabled]="busy"
+                        [checked]="count === section.gifts.length" [indeterminate]="count > 0 && count < section.gifts.length"
+                        (change)="toggleSelection(section.gifts, all.checked)">
+                    </label>
+                  } @else if (canEdit) {
                     <button class="add-person" [attr.aria-label]="'Add gift for ' + section.name" [disabled]="busy" (click)="editGift(undefined, section.name)">+</button>
                   }
                 </div>
                 <table class="gift-table" [attr.aria-labelledby]="'recipient-' + section.id">
                   <tbody>
                     @for (gift of section.gifts; track gift.id) {
-                      <tr [attr.data-gift-id]="gift.id" (dragover)="hoverGift($event, gift)" (drop)="dropGift($event, gift)"
+                      <tr [class.selected]="selectedGifts.has(gift.id)" [attr.data-gift-id]="gift.id" (dragover)="hoverGift($event, gift)" (drop)="dropGift($event, gift)"
                           [class.gift-dragging]="draggedGift?.id === gift.id" [class.split-gift]="gift.splitCount > 1"
                           [class.drop-before]="dropTarget?.id === gift.id && !dropTarget?.after"
                           [class.drop-after]="dropTarget?.id === gift.id && dropTarget?.after">
                         <td><div class="gift-name-cell">
-                          @if (canEdit && section.gifts.length > 1) {
+                          @if (selecting) {
+                            <label class="row-check">
+                              <input #pick type="checkbox" [attr.aria-label]="'Select ' + gift.name + ' for ' + section.name"
+                                [checked]="selectedGifts.has(gift.id)" [disabled]="busy" (change)="toggleSelection([gift], pick.checked)">
+                            </label>
+                          } @else if (canEdit && section.gifts.length > 1) {
                             <button type="button" class="gift-handle" [attr.draggable]="!busy" [attr.aria-disabled]="busy"
                               [attr.aria-label]="'Reorder ' + gift.name" aria-describedby="gift-order-help"
                               title="Drag or use the arrow keys to reorder"
@@ -363,16 +408,16 @@
                                 @if (gift.splitCount > 1) {
                                   <span class="split-mark" role="img" [attr.aria-label]="'Split across ' + gift.splitCount + ' recipients'" [title]="'Split across ' + gift.splitCount + ' recipients'">⇆</span>
                                 }
-                                @if (canEdit) {
+                                @if (canEdit && !selecting) {
                                   <button type="button" class="gift-edit" [disabled]="busy" (click)="editGift(gift)">{{ gift.name }}</button>
                                 } @else { <span>{{ gift.name }}</span> }
                               </div>
                               <span class="price">{{ gift.priceCents === null ? '—' : (gift.priceCents / 100 | currency) }}</span>
                             </div>
                             <div class="gift-meta">
+                              @if (gift.giftNumber) { <span class="gift-number"><span class="screen-reader-only">Gift number </span>{{ gift.giftNumber }}</span> }
                               @if (gift.status !== 'Unspecified') { <span class="status" [attr.data-status]="gift.status">{{ gift.status }}</span> }
-                              @if (gift.giver) { <span>From {{ gift.giver }}</span> }
-                              @if (gift.giftNumber) { <span>#{{ gift.giftNumber }}</span> }
+                              @if (gift.giver) { <span class="giver" [attr.title]="'From ' + gift.giver">{{ gift.giver }}</span> }
                               @if (gift.category && gift.category !== gift.status) { <span>{{ gift.category }}</span> }
                             </div>
                             @if (gift.notes) { <p class="gift-note">{{ gift.notes }}</p> }
