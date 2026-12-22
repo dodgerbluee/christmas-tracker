@@ -1,7 +1,11 @@
 <header class="masthead">
   <div class="shell masthead-inner">
-    <a class="brand" href="/">Christmas <span>Gift List</span></a>
+    <a class="brand" href="/"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 21V8C1 9 6-4 12 8c6-12 11 1 0 0Z"/></svg>Christmas Gift List</a>
     @if (session?.user; as user) {
+      <nav class="workspace-nav" aria-label="Gift views">
+        <button type="button" [attr.aria-current]="screen === 'home' && tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="switchView('lists')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/></svg>Gift lists</button>
+        <button type="button" [attr.aria-current]="screen === 'home' && tab === 'compare' ? 'page' : null" [disabled]="busy" (click)="switchView('compare')"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9m6 11V4m6 16v-7m5 7H2"/></svg>Compare years</button>
+      </nav>
       <account-menu [username]="user.username" [admin]="user.admin" [avatar]="avatarUrl" [dark]="darkMode" (action)="accountAction($event)" />
     } @else {
       <button class="quiet" type="button" (click)="toggleTheme()">{{ darkMode ? 'Light Mode' : 'Dark Mode' }}</button>
@@ -121,74 +125,29 @@
     }
   } @else {
     <div class="workspace-controls">
-      <nav class="workspace-nav navigation-tabs" aria-label="Gift views">
-        <button type="button" [attr.aria-current]="tab === 'lists' ? 'page' : null" [disabled]="busy" (click)="switchView('lists')">Gift lists</button>
-        <button type="button" [attr.aria-current]="tab === 'compare' ? 'page' : null" [disabled]="busy" (click)="switchView('compare')">Compare years</button>
-        <select class="view-switch" aria-label="Gift view" [ngModel]="tab" (ngModelChange)="switchView($event)" [disabled]="busy">
-          <option value="lists">Lists</option>
-          <option value="compare">Compare</option>
-        </select>
-      </nav>
       @if (tab === 'lists') {
         <div class="list-toolbar">
-          <div class="toolbar-field">
-            <label for="year">Year</label>
+          <h1><button class="list-picker" type="button" #listOptionsTrigger [disabled]="busy" aria-haspopup="dialog" [attr.aria-label]="(list?.group || 'Gift lists') + ' ' + year + ', list options'" (click)="openListOptions(listOptionsTrigger)">
+            <span>{{ list?.group || 'Gift lists' }}<span class="mobile-year"> · {{ year }}</span></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button></h1>
             <div class="year-control">
               <button type="button" class="icon-button" aria-label="Previous year" [disabled]="busy || year <= 1900" (click)="chooseYear(year - 1)">‹</button>
-              <input id="year" #yearInput type="number" min="1900" max="9999" list="known-years" [value]="year" (change)="yearInput.validity.valid && yearInput.value && chooseYear(yearInput.valueAsNumber)" [disabled]="busy">
+              <input id="year" aria-label="Year" #yearInput type="number" min="1900" max="9999" list="known-years" [value]="year" (change)="yearInput.validity.valid && yearInput.value && chooseYear(yearInput.valueAsNumber)" [disabled]="busy">
               <button type="button" class="icon-button" aria-label="Next year" [disabled]="busy || year >= 9999" (click)="chooseYear(year + 1)">›</button>
             </div>
             <datalist id="known-years">@for (option of years; track option) { <option [value]="option"></option> }</datalist>
-          </div>
-          <label class="toolbar-field">Group
-            <select [ngModel]="list?.id ?? null" [disabled]="busy || (!ownedLists.length && !sharedLists.length)" (ngModelChange)="selectListById($event)">
-              @if (!list) { <option [ngValue]="null" disabled>Select a group</option> }
-              @if (ownedLists.length) {
-                <optgroup label="My groups">
-                  @for (item of ownedLists; track item.id) { <option [ngValue]="item.id">{{ item.group }}</option> }
-                </optgroup>
-              }
-              @if (sharedLists.length) {
-                <optgroup label="Shared with me">
-                  @for (item of sharedLists; track item.id) { <option [ngValue]="item.id">{{ item.group }} · {{ item.owner }} · {{ item.year }}</option> }
-                </optgroup>
-              }
-            </select>
-          </label>
-          @if (giftSections.length > 1) {
-            <label class="toolbar-field">Jump to recipient
-              <select #recipientJump (change)="jumpToRecipient(recipientJump)">
-                <option value="">Choose recipient</option>
-                @for (section of giftSections; track section.id) { <option [value]="section.id">{{ section.name }}</option> }
-              </select>
-            </label>
-          }
-          <div class="toolbar-actions">
-            @if (list) {
-              <details class="group-actions" #groupActions (keydown.escape)="groupActions.open = false; groupActions.querySelector('summary')?.focus()">
-                <summary>Group actions<span class="summary-chevron" aria-hidden="true">▾</span></summary>
-                <div class="group-actions-menu">
-                  @if (list.role === 'owner') { <button #shareTrigger type="button" [disabled]="busy" (click)="showSharing(shareTrigger)">Share</button> }
-                  <button #createMenuTrigger type="button" [disabled]="busy" (click)="openCreateGroup(createMenuTrigger)">Add group to {{ year }}</button>
-                </div>
-              </details>
-              @if (canEdit) { <button class="primary" [disabled]="busy" (click)="editGift()">+ Add gift</button> }
-            } @else {
-              <button #createEmptyTrigger class="primary" [disabled]="busy" (click)="openCreateGroup(createEmptyTrigger)">+ Add group</button>
+          <div class="actions">
+            @if (list?.role === 'owner') {
+              <button class="secondary share" #shareTrigger [disabled]="busy" (click)="showSharing(shareTrigger)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M5 11H3v10h18V11h-2"/></svg>Share</button>
+            }
+            @if (canEdit) {
+              <button class="primary" [disabled]="busy" (click)="editGift()">＋ Add gift</button>
             }
           </div>
         </div>
-        <div class="mobile-list-actions">
-          <button class="secondary" type="button" #listOptionsTrigger [disabled]="busy" aria-haspopup="dialog" (click)="openListOptions(listOptionsTrigger)">List options</button>
-          @if (canEdit) {
-            <button class="primary" type="button" [disabled]="busy" (click)="editGift()">+ Add gift</button>
-          } @else if (!list) {
-            <button #createEmptyMobileTrigger class="primary" type="button" [disabled]="busy" (click)="openCreateGroup(createEmptyMobileTrigger)">+ Add group</button>
-          }
-        </div>
       } @else {
-        <h1 class="screen-reader-only">Compare years</h1>
-        <div class="filters workspace-compare-filters">
+        <h1>Compare years</h1>
+        <div class="panel filters workspace-compare-filters">
           <label>List owner <select [(ngModel)]="compareOwner" [disabled]="busy" (ngModelChange)="loadComparison()">
             @if (session.user; as user) { <option [value]="user.username">{{ user.username }}</option> }
             @for (owner of owners; track owner) { @if (owner !== session.user.username) { <option [value]="owner">{{ owner }}</option> } }
@@ -201,18 +160,6 @@
     </div>
     @if (tab === 'lists') {
       <div class="workspace">
-        @if (list; as mobileActive) {
-          <div class="mobile-list-bar">
-            <h1>{{ mobileActive.group }} · {{ mobileActive.year }}</h1>
-            <p class="muted">{{ giftCount(gifts) }} {{ giftCount(gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
-            @if (mobileActive.role !== 'owner') { <p class="muted">Shared by {{ mobileActive.owner }} · {{ mobileActive.role | titlecase }}</p> }
-          </div>
-        } @else if (!creating && !busy) {
-          <div class="mobile-list-bar">
-            <h1>Gift lists</h1>
-            <p class="muted">Add a group to start a gift list for {{ year }}.</p>
-          </div>
-        }
         <div class="list-content">
           @if (listOptionsOpen) {
             <tracker-modal title="List options" [busy]="busy" (dismiss)="closeListOptions()">
@@ -273,10 +220,13 @@
             </tracker-modal>
           }
           @if (list; as active) {
+            @if (active.role !== 'owner') { <p class="muted attribution">Shared by {{ active.owner }} · {{ active.role | titlecase }}</p> }
             <div class="list-summary">
-              <h1>{{ active.group }}</h1>
-              <p class="muted">{{ giftCount(gifts) }} {{ giftCount(gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(gifts) | currency }} recorded · {{ unpriced(gifts) }} unpriced</p>
-              @if (active.role !== 'owner') { <p class="muted">Shared by {{ active.owner }} · {{ active.role | titlecase }}</p> }
+              <div><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20v-2q0-4 7-4t7 4v2m0-16a4 4 0 0 1 0 8m3 3q3 1 3 5"/></svg><span>Recipients</span><strong>{{ giftSections.length }}</strong></div>
+              <div title="Excludes wish list and stocking items"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 21V8C1 9 6-4 12 8c6-12 11 1 0 0Z"/></svg><span>Total gifts</span><strong>{{ giftCount(gifts) }}</strong></div>
+              <div><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h9l10 10-9 9L3 12Z"/><circle cx="8" cy="8" r="1"/></svg><span>Total value</span><strong>{{ total(gifts) | currency }}</strong>
+                @if (unpriced(gifts)) { <small>{{ unpriced(gifts) }} unpriced</small> }
+              </div>
             </div>
             @if (sharing) {
               <tracker-modal [title]="'Share ' + active.group + ' for ' + active.year" [busy]="busy" [error]="error" [notice]="notice" (dismiss)="closeSharing()">
@@ -379,14 +329,18 @@
             <span class="screen-reader-only" id="gift-order-help">Drag within this recipient’s list, or use the Up and Down arrow keys.</span>
             <span class="screen-reader-only" role="status">{{ orderMessage }}</span>
             <div class="recipient-grid">
-            @for (section of giftSections; track section.id) {
+            @for (section of giftSections; track section.id; let i = $index) {
               <section class="panel recipient">
                 <div class="section-heading">
-                  <div><h2 tabindex="-1" [id]="'recipient-' + section.id">{{ section.name }}</h2><span>{{ giftCount(section.gifts) }} {{ giftCount(section.gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }} recorded</span></div>
+                  <gift-ornament [index]="i"/>
+                  <div><h2 tabindex="-1" [id]="'recipient-' + section.id">{{ section.name }}</h2>
+                    <span>{{ giftCount(section.gifts) }} {{ giftCount(section.gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }}</span>
+                  </div>
+                  @if (canEdit) {
+                    <button class="add-person" [attr.aria-label]="'Add gift for ' + section.name" [disabled]="busy" (click)="editGift(undefined, section.name)">+</button>
+                  }
                 </div>
                 <table class="gift-table" [attr.aria-labelledby]="'recipient-' + section.id">
-                  <colgroup><col><col class="giver-column"><col class="price-column"></colgroup>
-                  <thead><tr><th scope="col">Gift</th><th scope="col">From</th><th scope="col" class="price">Price</th></tr></thead>
                   <tbody>
                     @for (gift of section.gifts; track gift.id) {
                       <tr [attr.data-gift-id]="gift.id" (dragover)="hoverGift($event, gift)" (drop)="dropGift($event, gift)"
@@ -403,37 +357,43 @@
                               (pointerup)="endTouchDrag($event)" (pointercancel)="cancelTouchDrag($event)"
                               (lostpointercapture)="cancelTouchDrag($event)">⠿</button>
                           }
-                          <div>
-                            @if (gift.splitCount > 1) {
-                              <span class="split-mark" role="img" [attr.aria-label]="'Split across ' + gift.splitCount + ' recipients'" [title]="'Split across ' + gift.splitCount + ' recipients'">⇆</span>
-                            }
-                            @if (canEdit) {
-                              <button type="button" class="gift-edit" [disabled]="busy" (click)="editGift(gift)">{{ gift.name }}</button>
-                            } @else { <span>{{ gift.name }}</span> }
-                            @if (gift.giftNumber || gift.category || gift.status !== 'Unspecified') {
-                              <div class="gift-meta">
-                                @if (gift.giftNumber) { <span>#{{ gift.giftNumber }}</span> }
-                                @if (gift.category && !(gift.status === 'Wish List' && gift.category === 'Wish List')) { <span>{{ gift.category }}</span> }
-                                @if (gift.status !== 'Unspecified') { <span>{{ gift.status }}</span> }
+                          <div class="gift-info">
+                            <div class="gift-title">
+                              <div>
+                                @if (gift.splitCount > 1) {
+                                  <span class="split-mark" role="img" [attr.aria-label]="'Split across ' + gift.splitCount + ' recipients'" [title]="'Split across ' + gift.splitCount + ' recipients'">⇆</span>
+                                }
+                                @if (canEdit) {
+                                  <button type="button" class="gift-edit" [disabled]="busy" (click)="editGift(gift)">{{ gift.name }}</button>
+                                } @else { <span>{{ gift.name }}</span> }
                               </div>
-                            }
+                              <span class="price">{{ gift.priceCents === null ? '—' : (gift.priceCents / 100 | currency) }}</span>
+                            </div>
+                            <div class="gift-meta">
+                              @if (gift.status !== 'Unspecified') { <span class="status" [attr.data-status]="gift.status">{{ gift.status }}</span> }
+                              @if (gift.giver) { <span>From {{ gift.giver }}</span> }
+                              @if (gift.giftNumber) { <span>#{{ gift.giftNumber }}</span> }
+                              @if (gift.category && gift.category !== gift.status) { <span>{{ gift.category }}</span> }
+                            </div>
                             @if (gift.notes) { <p class="gift-note">{{ gift.notes }}</p> }
                           </div>
                         </div></td>
-                        <td>{{ gift.giver || '—' }}</td>
-                        <td class="price">{{ gift.priceCents === null ? '—' : (gift.priceCents / 100 | currency) }}</td>
                       </tr>
                     }
                   </tbody>
                 </table>
               </section>
             } @empty {
-              @if (!busy && !draft) { <p class="panel empty">No gifts in this list yet.</p> }
+              @if (!busy && !draft) { <p class="panel empty">No gifts in this list yet. @if (canEdit) { Choose Add gift to start a recipient’s list. }</p> }
             }
             </div>
-          } @else if (!creating && !busy) {
-            <h1 class="list-title">Gift lists</h1>
-            <p class="panel empty">Add a group to start a gift list for {{ year }}.</p>
+          } @else if (!busy) {
+            <section class="panel empty first-list">
+              <gift-ornament [index]="0"/>
+              <h2>Start your {{ year }} gift list</h2>
+              <p>Add a group like Family, then enter a gift for each recipient.</p>
+              <button #startGroup class="primary" [disabled]="busy" (click)="openCreateGroup(startGroup)">＋ Add group</button>
+            </section>
           }
         </div>
       </div>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 120">
+  <defs>
+    <path id="fir" d="M0 0 -9 27 -5 25 -16 49 -10 46 -22 70 -14 67 -27 93 -3 90 -3 104 3 104 3 90 26 94 14 66 22 70 10 45 16 49 5 24 9 27Z"/>
+    <g id="pine">
+      <use href="#fir" fill="#0a3c35"/>
+      <path fill="#bddad1" d="M0 0 -9 27 -3 22 0 23 3 17ZM-6 28 -16 49 -8 44 -4 45 0 38 -7 40ZM-11 48 -22 70 -13 64 -9 65 -4 58 -13 61ZM-16 70 -27 93 -19 87 -14 87 -7 79 -18 83Z"/>
+    </g>
+    <path id="star" fill="#ffd584" d="M0 -7Q1 0 5 0Q0 1 0 7Q-1 1 -5 0Q-1 0 0 -7"/>
+  </defs>
+  <use href="#star" x="108" y="23"/><use href="#star" x="228" y="51"/><use href="#star" x="16" y="35"/>
+  <g fill="#347568">
+    <use href="#fir" transform="translate(25 41) scale(.76)"/>
+    <use href="#fir" transform="translate(80 30) scale(.81)"/>
+    <use href="#fir" transform="translate(179 43) scale(.72)"/>
+    <use href="#fir" transform="translate(201 66) scale(.5)"/>
+    <use href="#fir" transform="translate(257 71) scale(.48)"/>
+    <use href="#fir" transform="translate(272 85) scale(.34)"/>
+    <path d="M0 82Q137 67 340 120H0"/>
+  </g>
+  <path fill="#80ada0" d="M0 98Q91 112 151 94T323 120H0"/>
+  <g transform="translate(104 62)">
+    <path fill="#ab5040" d="M0 20 19 0H54L74 22V40H0Z"/>
+    <path fill="#813e33" d="M38 21H74V40H38ZM48 1V-6H55V10"/>
+    <path fill="#d2e7de" d="M19 0H57L78 22H39Z"/>
+    <path fill="none" stroke="#fff9e9" stroke-linecap="round" stroke-width="5" d="M-3 21 19 0 40 21M19 0H57M48 -6H55"/>
+    <path fill="#ffd17a" d="M13 40V23H24V40M46 26H54V34H46ZM60 26H68V34H60Z"/>
+    <circle fill="#ffd17a" cx="19" cy="14" r="3"/>
+    <path fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="3" stroke-linecap="round" d="M51 -13C42 -23 71 -23 57 -35"/>
+  </g>
+  <path fill="#c1ddd4" d="M0 78C83 89 125 117 226 101Q260 99 315 120H0"/>
+  <use href="#pine" transform="translate(53 8) scale(1.03)"/>
+  <use href="#pine" transform="translate(88 58) scale(.59)"/>
+  <use href="#pine" transform="translate(211 59) scale(.56)"/>
+  <use href="#pine" transform="translate(4 52) scale(.7)"/>
+  <path fill="#edf6ef" d="M0 101Q62 94 118 108T245 113Q275 109 301 120H0"/>
+</svg>

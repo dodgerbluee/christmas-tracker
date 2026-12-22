@@ -1,7 +1,8 @@
-import { Component, HostListener, OnInit } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { bootstrapApplication } from '@angular/platform-browser';
+import { GiftOrnament } from './ornament';
 import { TrackerModal } from './modal';
 import { AccountAction, AccountMenu } from './account-menu';
 
@@ -54,7 +55,7 @@ async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> 
 @Component({
   selector: 'gift-tracker',
   standalone: true,
-  imports: [CommonModule, FormsModule, TrackerModal, AccountMenu],
+  imports: [CommonModule, FormsModule, TrackerModal, AccountMenu, GiftOrnament],
   templateUrl: './app.html'
 })
 class App implements OnInit {
@@ -490,6 +491,7 @@ class App implements OnInit {
   get hasOpenModal() { return this.creating || this.sharing || !!this.draft || this.linking || this.accountModal !== null || this.listOptionsOpen; }
 
   switchView(view: 'lists' | 'compare') {
+    this.screen = 'home';
     if (view === 'compare') return this.showComparison();
     this.tab = 'lists';
     return this.chooseYear(this.year);
@@ -509,7 +511,7 @@ class App implements OnInit {
       // The options dialog locks page scroll while open, so jump only once it is gone.
       this.afterOptionsClosed(() => {
         const heading = document.getElementById('recipient-' + jump);
-        heading?.scrollIntoView({block: 'start'});
+        heading?.closest('section')?.scrollIntoView({block: 'start'});
         heading?.focus({preventScroll: true});
       });
       return;
@@ -564,23 +566,7 @@ class App implements OnInit {
     const trigger = this.toolbarReturnTarget;
     this.toolbarReturnTarget = undefined;
     if (!trigger) return;
-    requestAnimationFrame(() => {
-      const summary = document.querySelector<HTMLElement>('details.group-actions summary');
-      const target = trigger.isConnected && trigger.offsetParent !== null ? trigger : summary ?? trigger;
-      target.focus();
-    });
-  }
-
-  // Close the disclosure on an outside click, but never while a dialog opened from it is still
-  // on screen: discarding the menu then would drop the opener before focus comes back.
-  @HostListener('document:click', ['$event'])
-  dismissGroupActions(event: MouseEvent) {
-    if (this.hasOpenModal) return;
-    const target = event.target as Node | null;
-    if (!target) return;
-    for (const disclosure of Array.from(document.querySelectorAll<HTMLDetailsElement>('details.group-actions[open]'))) {
-      if (!disclosure.contains(target)) disclosure.open = false;
-    }
+    requestAnimationFrame(() => trigger.focus());
   }
 
   get canEdit() { return this.list && this.list.role !== 'viewer'; }
@@ -669,14 +655,6 @@ class App implements OnInit {
     return [...sections.values()];
   }
 
-  jumpToRecipient(picker: HTMLSelectElement) {
-    if (!picker.value) return;
-    const heading = document.getElementById('recipient-' + picker.value);
-    picker.value = '';
-    heading?.scrollIntoView({block: 'start'});
-    heading?.focus({preventScroll: true});
-  }
-
   get recipientNames() {
     const names = this.list?.role === 'owner' ? this.recipients.map(recipient => recipient.name) : [];
     return [...new Set([...names, ...this.recipientGroups.map(item => item.recipient),
@@ -711,14 +689,14 @@ class App implements OnInit {
 
   toggleStocking(gift: GiftDraft) { gift.category = this.isStocking(gift) ? '' : 'Stocking'; }
 
-  editGift(gift?: Gift) {
+  editGift(gift?: Gift, recipient = '') {
     this.addedTax = undefined;
     this.deleting = undefined;
     this.draft = {
       id: gift?.id, name: gift?.name ?? '', status: gift?.status ?? 'Idea',
       price: gift?.priceCents == null ? null : gift.priceCents / 100,
       giver: gift?.giver ?? '', category: gift?.category ?? '', notes: gift?.notes ?? '', giftNumber: gift?.giftNumber ?? '',
-      recipients: [{recipient: gift?.recipient ?? '', groupId: this.list?.groupId ?? 0, groupChosen: false}],
+      recipients: [{recipient: gift?.recipient ?? recipient, groupId: this.list?.groupId ?? 0, groupChosen: false}],
       distribution: 'split'
     };
   }
