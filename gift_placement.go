@@ -35,7 +35,7 @@ func storedGiftStatus(status string) (stored string, wish, valid bool) {
 	switch status {
 	case "Wish List":
 		return "Idea", true, true
-	case "Idea", "Purchased", "Wrapped", "Unspecified":
+	case "Idea", "Purchased", "Received", "Wrapped", "Unspecified":
 		return status, false, true
 	default:
 		return "", false, false

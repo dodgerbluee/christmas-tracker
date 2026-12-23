@@ -302,6 +302,15 @@
                 <strong aria-live="polite">{{ totalsVisible ? (total(gifts) | currency) : '••••' }}</strong>
                 @if (unpriced(gifts)) { <small>{{ unpriced(gifts) }} unpriced</small> }
               </div>
+              <section class="gift-progress" aria-label="Gift progress">
+                @for (stage of progress; track stage.label) {
+                  <div [attr.data-stage]="stage.label" [title]="stage.count + ' of ' + stage.total + ' gifts ' + stage.label.toLowerCase()">
+                    <span>{{ stage.label }}</span>
+                    <span class="progress-track" aria-hidden="true"><span [style.width.%]="stage.percent"></span></span>
+                    <b>{{ stage.percent }}%</b>
+                  </div>
+                }
+              </section>
             </div>
             @if (sharing) {
               <tracker-modal [title]="'Share ' + active.group + ' for ' + active.year" [busy]="busy" [error]="error" [notice]="notice" (dismiss)="closeSharing()">

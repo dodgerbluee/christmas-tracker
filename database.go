@@ -49,5 +49,47 @@ func openDatabase(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("initialize SQLite schema at %q: %w", absolute, err)
 	}
+	if err := migrateReceivedStatus(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade gift statuses: %w", err)
+	}
 	return db, nil
+}
+
+// SQLite requires rebuilding the table to expand the status CHECK constraint.
+// Suspend cascades during the rebuild so order, flags and bundle membership survive.
+func migrateReceivedStatus(db *sql.DB) error {
+	var supported bool
+	if err := db.QueryRow(`SELECT instr(sql, 'Received') > 0 FROM sqlite_schema WHERE name='gifts' AND type='table'`).Scan(&supported); err != nil || supported {
+		return err
+	}
+	if _, err := db.Exec("PRAGMA foreign_keys=OFF"); err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`CREATE TEMP TABLE saved_gifts AS SELECT * FROM gifts; DROP TABLE gifts;`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(schema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO gifts SELECT * FROM saved_gifts; DROP TABLE saved_gifts;`); err != nil {
+		return err
+	}
+	var violations int
+	if err := tx.QueryRow("SELECT count(*) FROM pragma_foreign_key_check").Scan(&violations); err != nil {
+		return err
+	}
+	if violations != 0 {
+		return fmt.Errorf("%d foreign key violations", violations)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	_, err = db.Exec("PRAGMA foreign_keys=ON")
+	return err
 }

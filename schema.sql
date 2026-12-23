@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS gifts (
  recipient_id INTEGER NOT NULL,
  name TEXT NOT NULL,
  price_cents INTEGER CHECK (price_cents >= 0),
- status TEXT NOT NULL CHECK (status IN ('Idea', 'Purchased', 'Wrapped', 'Unspecified')),
+ status TEXT NOT NULL CHECK (status IN ('Idea', 'Purchased', 'Received', 'Wrapped', 'Unspecified')),
  giver TEXT NOT NULL DEFAULT '',
  category TEXT NOT NULL DEFAULT '',
  notes TEXT NOT NULL DEFAULT '',

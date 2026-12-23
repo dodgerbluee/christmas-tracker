@@ -529,6 +529,8 @@ func TestGiftNumbersFollowPurchaseStatusAndRecipientOrder(t *testing.T) {
 	check("Book#", "Puzzle#1", "Bike#A7", "Ball#2", "Train#1")
 	request(t, h, "PUT", list+"/1", `{"recipient":"Alex","name":"Book","status":"Purchased"}`, alice, 204)
 	check("Book#1", "Puzzle#2", "Bike#A7", "Ball#3", "Train#1")
+	request(t, h, "PUT", list+"/1", `{"recipient":"Alex","name":"Book","status":"Received"}`, alice, 204)
+	check("Book#1", "Puzzle#2", "Bike#A7", "Ball#3", "Train#1")
 	request(t, h, "PUT", list+"/4/order", `{"targetId":1}`, alice, 204)
 	check("Ball#1", "Book#2", "Puzzle#3", "Bike#A7", "Train#1")
 	request(t, h, "PUT", list+"/1", `{"recipient":"Alex","name":"Book","status":"Wish List"}`, alice, 204)
@@ -584,6 +586,8 @@ func TestBulkGiftStatusIsAtomicAndPreservesDetails(t *testing.T) {
 	request(t, h, "PUT", "/api/lists/1/shares", `{"username":"bob","role":"editor"}`, alice, 204)
 	request(t, h, "PUT", route, purchase, bob, 204)
 	check("Purchased", "1")
+	request(t, h, "PUT", route, `{"ids":[1,2],"status":"Received"}`, alice, 204)
+	check("Received", "1")
 	request(t, h, "PUT", route, `{"ids":[1,2],"status":"Wrapped"}`, alice, 204)
 	check("Wrapped", "1")
 	request(t, h, "PUT", route, `{"ids":[1,2],"status":"Wish List"}`, alice, 204)
@@ -824,5 +828,43 @@ func TestSharedGiftEdits(t *testing.T) {
 	}
 	if rows[0].SplitCount != 2 || rows[0].PriceCents == nil || *rows[0].PriceCents != 400 || rows[1].PriceCents != nil || rows[2].Notes != "Third" || rows[2].Giver != "Santa" {
 		t.Fatalf("unrelated details changed: %+v", rows)
+	}
+}
+
+func TestReceivedStatusUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	oldSchema := strings.Replace(schema, "'Received', ", "", 1)
+	if _, err := db.Exec(oldSchema + `
+        INSERT INTO users(id,username) VALUES (1,'Alex');
+        INSERT INTO groups VALUES (1,1,'Family');
+        INSERT INTO lists VALUES (1,1,1,2026);
+        INSERT INTO recipients VALUES (1,1,'Sam');
+        INSERT INTO gifts(id,list_id,owner,recipient_id,name,status) VALUES
+            (1,1,1,1,'Book','Purchased'),(2,1,1,1,'Pen','Wrapped');
+        INSERT INTO gift_order VALUES (1,2);
+        INSERT INTO gift_flags VALUES (1,0,3);
+        INSERT INTO gift_bundles VALUES (1,5),(2,5);`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	upgraded, err := openDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	if _, err := upgraded.Exec("UPDATE gifts SET status='Received' WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := upgraded.QueryRow(`SELECT status='Received' AND position=2 AND split_count=3 AND bundle_id=5
+        AND (SELECT count(*) FROM gift_bundles)=2 AND (SELECT foreign_keys FROM pragma_foreign_keys)=1
+        FROM gifts JOIN gift_order ON gifts.id=gift_order.gift_id JOIN gift_flags USING(gift_id)
+        JOIN gift_bundles USING(gift_id) WHERE gifts.id=1`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("upgrade failed to preserve gift details: %v", err)
 	}
 }

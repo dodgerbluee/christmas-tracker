@@ -29,7 +29,7 @@ func needsNumber(g gift) bool {
 	if strings.EqualFold(strings.TrimSpace(g.Category), "Stocking") {
 		return false
 	}
-	if g.Status == "Purchased" || g.Status == "Wrapped" {
+	if g.Status == "Purchased" || g.Status == "Received" || g.Status == "Wrapped" {
 		return true
 	}
 	label, err := strconv.Atoi(strings.TrimSpace(g.GiftNumber))

@@ -9,7 +9,8 @@ import { AccountAction, AccountMenu } from './account-menu';
 type Theme = 'system' | 'light' | 'dark';
 
 type Role = 'owner' | 'viewer' | 'editor';
-type GiftStatus = 'Idea' | 'Purchased' | 'Wrapped' | 'Wish List' | 'Unspecified';
+const milestones = ['Purchased', 'Received', 'Wrapped'] as const;
+type GiftStatus = 'Idea' | (typeof milestones)[number] | 'Wish List' | 'Unspecified';
 interface Account { id: number; username: string; admin: boolean; hasPassword: boolean }
 interface AdminUser extends Account { hasOidc: boolean }
 interface Session { user: Account | null; password: boolean; oidc: boolean; providerName: string; setup: boolean }
@@ -103,7 +104,7 @@ class App implements OnInit {
   readonly currentYear = new Date().getFullYear();
   readonly givers = ['GG', 'Home', 'Santa'];
   customGiver = false;
-  readonly statuses: GiftStatus[] = ['Idea', 'Wish List', 'Purchased', 'Wrapped', 'Unspecified'];
+  readonly statuses: GiftStatus[] = ['Idea', 'Wish List', ...milestones, 'Unspecified'];
   session?: Session;
   screen: 'home' | 'settings' | 'admin' = 'home';
   settingsTab: 'general' | 'account' | 'tax' = 'general';
@@ -138,6 +139,7 @@ class App implements OnInit {
   recipients: Group[] = [];
   list?: GiftList;
   private listGifts: Gift[] = [];
+  progress = this.giftProgress([]);
   giftSections: { id: number; name: string; gifts: Gift[]; rows: GiftRow[]; ornament: number }[] = [];
   recipientGroups: Placement[] = [];
   shares: Share[] = [];
@@ -707,6 +709,7 @@ class App implements OnInit {
 
   set gifts(rows: Gift[]) {
     this.listGifts = rows;
+    this.progress = this.giftProgress(rows);
     const sections = new Map<number, (typeof this.giftSections)[number]>();
     for (const gift of rows) {
       if (!sections.has(gift.recipientId)) {
@@ -910,7 +913,7 @@ class App implements OnInit {
   }
 
   autoNumbered(status: GiftStatus) {
-    return status === 'Purchased' || status === 'Wrapped';
+    return milestones.some(stage => stage === status);
   }
 
   changeGiver(gift: GiftDraft, value: string) {
@@ -1185,9 +1188,30 @@ class App implements OnInit {
   get comparisonYears() { return [...new Set([this.currentYear - 1, ...this.years])].sort((a,b) => b-a); }
   get visibleComparison() { return this.comparison.filter(item => !this.compareRecipient || item.id === this.compareRecipient); }
 
+  private countedGifts(gifts: Gift[]) {
+    return gifts.filter(gift => gift.status !== 'Wish List' && !this.isStocking(gift));
+  }
+
+  private giftKey(gift: Gift) { return gift.bundleId ? 'bundle-' + gift.bundleId : gift.id; }
+
   giftCount(gifts: Gift[]) {
-    const counted = gifts.filter(gift => gift.status !== 'Wish List' && !this.isStocking(gift));
-    return new Set(counted.map(gift => gift.bundleId ? 'bundle-' + gift.bundleId : gift.id)).size;
+    return new Set(this.countedGifts(gifts).map(this.giftKey)).size;
+  }
+
+  private giftProgress(gifts: Gift[]) {
+    const stages = new Map<string | number, number>();
+    for (const gift of this.countedGifts(gifts)) {
+      const key = this.giftKey(gift);
+      const stage = milestones.findIndex(status => status === gift.status);
+      // A bundle reaches each milestone when all its counted items have reached it.
+      stages.set(key, Math.min(stages.get(key) ?? stage, stage));
+    }
+    const values = [...stages.values()];
+    return milestones.map((label, index) => {
+      const count = values.filter(stage => stage >= index).length;
+      const percent = stages.size ? Math.round(100 * count / stages.size) : 0;
+      return { label, count, percent, total: stages.size };
+    });
   }
 
   total(gifts: Gift[]) { return gifts.reduce((total, gift) => total + (gift.priceCents ?? 0), 0) / 100; }

@@ -233,14 +233,24 @@ account-menu, .masthead .quiet { margin-left: auto; }
 }
 .list-summary::before, .list-summary::after {
   content: ""; position: absolute; inset: 0 auto 0 0; z-index: -1;
-  width: 26%; background: url(winter.svg) left bottom / contain no-repeat;
+  width: 16%; background: url(winter.svg) left bottom / contain no-repeat;
 }
 .list-summary::after { left: auto; right: 0; transform: scaleX(-1); }
-.list-summary > div { position: relative; width: 17%; display: grid; place-content: center; grid-template-columns: auto auto; gap: .2rem .45rem; font-weight: 550; font-size: .91rem; }
+.list-summary > div { position: relative; width: 15%; display: grid; place-content: center; grid-template-columns: auto auto; gap: .2rem .45rem; font-weight: 550; font-size: .91rem; }
 .list-summary > div + div { border-left: 1px solid #ffffff40; }
+.gift-progress {
+  display: grid; gap: .38rem; width: 22%; min-width: 14rem; padding-inline: 1.5%;
+  border-left: 1px solid #ffffff40; font-size: .8rem; font-weight: 550;
+}
+.gift-progress > div { display: grid; grid-template-columns: 5.1rem 1fr 2.5rem; align-items: center; gap: .4rem; }
+.gift-progress b { text-align: right; font-variant-numeric: tabular-nums; }
+.progress-track { background: #ffffff30; height: .38rem; border-radius: 1rem; }
+.progress-track span { display: block; height: 100%; background: #abd5ff; border-radius: inherit; }
+[data-stage="Received"] .progress-track span { background: #81e3ea; }
+[data-stage="Wrapped"] .progress-track span { background: #90e7b4; }
 .list-summary .icon { color: #f7d294; align-self: center; }
 .list-summary strong, .list-summary small { grid-column: 1 / -1; text-align: center; }
-.list-summary strong { font-size: 1.85rem; font-weight: 650; letter-spacing: -.025em; line-height: 1.25; }
+.list-summary strong { font-size: clamp(1.3rem, 2.35vw, 1.85rem); font-weight: 650; letter-spacing: -.025em; line-height: 1.25; }
 .list-summary small { position: absolute; inset: 100% 0 auto; color: #d6ebe0; }
 
 /* Recipient columns */
@@ -282,6 +292,7 @@ gift-ornament { display: flex; }
 .giver, .status { display: inline-flex; align-items: center; gap: .3rem; padding: .065rem .42rem; border-radius: 1rem; font-size: .72rem; font-weight: 600; color: light-dark(#8a5818,#ffcf91); background: color-mix(in srgb,currentColor 10%,transparent); }
 .status::before { content: ""; width: .37rem; height: .37rem; border-radius: 50%; background: currentColor; }
 .status[data-status="Wrapped"] { color: light-dark(#167052,#87deb9); }
+.status[data-status="Received"] { color: light-dark(#00717b,#83e1eb); }
 .status[data-status="Purchased"] { color: light-dark(#305f9b,#a2ceff); }
 .status[data-status="Wish List"] { color: light-dark(#7752a2,#d6b3ff); }
 .empty { grid-column: 1 / -1; padding: 2.5rem 1rem; text-align: center; color: var(--muted); }
@@ -323,8 +334,8 @@ gift-ornament { display: flex; }
   }
 }
 @media (max-width: 1000px) {
-  .list-summary > div { width: 22%; }
-  .list-summary::before, .list-summary::after { width: 20%; }
+  .list-summary > div { width: 19%; }
+  .list-summary::before, .list-summary::after { width: 8%; }
   .masthead-inner { gap: 2vw; }
   .username-role { display: none; }
 }
@@ -341,11 +352,14 @@ gift-ornament { display: flex; }
   .list-toolbar { gap: .5rem; }
   .list-toolbar .year-control, .list-toolbar .share { display: none; }
   .list-toolbar .primary { padding-inline: .7rem; }
-  .list-summary { min-height: 6.6rem; margin-bottom: .75rem; padding-bottom: 1.55rem; }
+  .list-summary { flex-wrap: wrap; margin-bottom: .75rem; padding: .75rem 0; row-gap: 1.4rem; }
+  .gift-progress { width: 93%; border-left: 0; border-top: 1px solid #ffffff40; padding: .55rem 0 0; grid-template-columns: repeat(3, 1fr); gap: 0; }
+  .gift-progress > div { grid-template-columns: 1fr auto; justify-self: center; width: min(94%, 8rem); gap: .2rem; font-size: clamp(.64rem, 2.9vw, .8rem); text-align: left; }
+  .progress-track { grid-column: 1 / -1; grid-row: 2; }
   .list-summary > div { width: 31%; font-size: .76rem; gap: .2rem .28rem; }
   .list-summary .icon { width: .95rem; }
   .list-summary strong { font-size: clamp(1rem,4.5vw,1.5rem); }
-  .list-summary::before, .list-summary::after { width: 22%; bottom: -4%; }
+  .list-summary::before, .list-summary::after { display: none; }
   .recipient-grid { gap: .55rem; grid-template-columns: repeat(auto-fit, minmax(46%, 1fr)); }
   .comparison > div { padding: .6rem; }
   .compare-gift { font-size: .85rem; }
