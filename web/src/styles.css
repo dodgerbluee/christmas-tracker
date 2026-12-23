@@ -188,7 +188,7 @@ body:has(.tracker-dialog[open]) { overflow: hidden; }
 .workspace-nav button[aria-current], .workspace-nav button:hover { color: var(--evergreen); }
 .workspace-nav button[aria-current]::after { content: ""; position: absolute; bottom: -1px; inset-inline: 0; height: 3px; background: var(--primary-fill); border-radius: 3px; }
 account-menu, .masthead .quiet { margin-left: auto; }
-.avatar-trigger .avatar-button { border: 0; width: 2.3rem; height: 2.3rem; border-radius: 50%; font-size: 1rem; }
+.avatar-trigger .avatar-button { border: 0; width: 3.22rem; height: 3.22rem; border-radius: 50%; font-size: 1.4rem; }
 .avatar-trigger::after { content: ""; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: translateY(-2px) rotate(45deg); }
 .username-role { padding: 0; font-size: .88rem; font-weight: 600; max-width: 12vw; overflow-wrap: anywhere; }
 .username-role small { display: none; }
