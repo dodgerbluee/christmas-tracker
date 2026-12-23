@@ -13,7 +13,7 @@
           "options": {
             "outputPath": "dist/gift-tracker",
             "index": "src/index.html",
-            "assets": ["src/favicon.svg"],
+            "assets": ["src/favicon.svg", "src/favicon.ico", "src/gift-32.png", "src/apple-touch-icon.png"],
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.json",
             "polyfills": ["zone.js"],
