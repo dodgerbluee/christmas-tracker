@@ -473,3 +473,23 @@ gift-ornament { display: flex; }
   .gift-table .stocking-badge { padding: .18rem .22rem; }
   .gift-table .stocking-badge span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+
+.totals-toggle {
+  display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--evergreen);
+}
+.totals-toggle:hover { background: var(--hover); }
+.list-summary .total-value { grid-template-columns: auto auto; align-items: center; }
+.total-value .totals-toggle { margin: -.6rem -.6rem -.6rem -.5rem; }
+.total-value .totals-toggle:hover { background: #ffffff18; }
+.total-value .totals-toggle:focus-visible { outline-color: white; }
+.list-summary .totals-toggle .icon { display: block; }
+.secondary.delete-gift {
+  margin-left: auto; color: light-dark(#b42332, #ff969c);
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+.secondary.delete-gift:hover:not(:disabled) { background: var(--error-bg); border-color: currentColor; }
+@media (max-width: 360px) {
+  .secondary.delete-gift { width: 100%; }
+  .list-summary .total-value { font-size: .69rem; column-gap: 0; }
+}

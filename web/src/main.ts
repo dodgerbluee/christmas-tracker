@@ -35,7 +35,7 @@ interface GiftRow {
 }
 type DropMode = 'before' | 'after' | 'combine';
 interface Placement { recipient: string; groupId: number }
-interface GiftRecipient extends Placement { groupChosen: boolean }
+interface GiftRecipient extends Placement { groupChosen: boolean; newRecipient?: boolean }
 type Distribution = 'split' | 'duplicate';
 interface Share { username: string; role: 'viewer' | 'editor' }
 type GiftDraft = Omit<GiftDetails, 'priceCents' | 'recipient'> & {
@@ -131,6 +131,7 @@ class App implements OnInit {
   notice = '';
   busy = false;
   tab: 'lists' | 'compare' = 'lists';
+  totalsVisible = false;
   year = this.currentYear;
   lists: GiftList[] = [];
   groups: Group[] = [];
@@ -506,6 +507,7 @@ class App implements OnInit {
   }
 
   private clearData() {
+    this.totalsVisible = false;
     this.dismissAccountModal();
     this.listOptionsOpen = false;
     this.listOptionsTrigger = undefined;
@@ -840,6 +842,11 @@ class App implements OnInit {
       .map(item => ({id: item.groupId, name: item.group}));
   }
 
+  selectRecipient(placement: GiftRecipient, name: string | null) {
+    placement.newRecipient = name === null;
+    this.changeRecipient(placement, name ?? '');
+  }
+
   changeRecipient(placement: GiftRecipient, recipient: string) {
     placement.recipient = recipient;
     if (placement.groupChosen) return;
@@ -1046,12 +1053,6 @@ class App implements OnInit {
     return this.gifts.find(gift => gift.id === this.draft?.id);
   }
 
-  canMoveGift(id: number, offset: -1 | 1) {
-    const gift = this.editingGift;
-    if (!gift || gift.id !== id) return false;
-    return !!this.adjacentGift(gift, offset);
-  }
-
   moveGift(gift: Gift, target: Gift, mode: DropMode) {
     const list = this.list;
     if (!list || !this.canEdit || gift.recipientId !== target.recipientId || this.sameGift(gift, target)) return;
@@ -1078,10 +1079,14 @@ class App implements OnInit {
     });
   }
 
+  get missingRecipient() {
+    return this.draft?.recipients.some(item => !item.recipient.trim());
+  }
+
   saveGift() {
     const draft = this.draft;
     const list = this.list;
-    if (!draft || !list) return;
+    if (!draft || !list || this.missingRecipient) return;
     return this.act(async () => {
       const { id, price, recipients, ...details } = draft;
       const cents = price === null ? null : Math.round(price * 100);

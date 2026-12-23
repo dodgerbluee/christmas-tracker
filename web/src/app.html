@@ -13,6 +13,18 @@
   </div>
 </header>
 
+<ng-template #totalsToggle>
+  <button type="button" class="totals-toggle" (click)="totalsVisible = !totalsVisible"
+    [attr.aria-label]="totalsVisible ? 'Hide all dollar totals' : 'Show all dollar totals'"
+    [title]="totalsVisible ? 'Hide all dollar totals' : 'Show all dollar totals'">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+      <circle cx="12" cy="12" r="3"/>
+      @if (totalsVisible) { <path d="M3 3l18 18"/> }
+    </svg>
+  </button>
+</ng-template>
+
 <ng-template #stockingBadge>
   <span class="stocking-badge" title="Stocking">
     <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
@@ -186,7 +198,7 @@
           </div>
         </div>
       } @else {
-        <h1>Compare years</h1>
+        <div class="actions"><h1>Compare years</h1><ng-container *ngTemplateOutlet="totalsToggle" /></div>
         <div class="panel filters workspace-compare-filters">
           <label>List owner <select [(ngModel)]="compareOwner" [disabled]="busy" (ngModelChange)="loadComparison()">
             @if (session.user; as user) { <option [value]="user.username">{{ user.username }}</option> }
@@ -279,7 +291,9 @@
             <div class="list-summary">
               <div><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20v-2q0-4 7-4t7 4v2m0-16a4 4 0 0 1 0 8m3 3q3 1 3 5"/></svg><span>Recipients</span><strong>{{ giftSections.length }}</strong></div>
               <div title="Excludes wish list and stocking items"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 21V8C1 9 6-4 12 8c6-12 11 1 0 0Z"/></svg><span>Total gifts</span><strong>{{ giftCount(gifts) }}</strong></div>
-              <div><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h9l10 10-9 9L3 12Z"/><circle cx="8" cy="8" r="1"/></svg><span>Total value</span><strong>{{ total(gifts) | currency }}</strong>
+              <div class="total-value">
+                <span>Total value</span><ng-container *ngTemplateOutlet="totalsToggle" />
+                <strong aria-live="polite">{{ totalsVisible ? (total(gifts) | currency) : '••••' }}</strong>
                 @if (unpriced(gifts)) { <small>{{ unpriced(gifts) }} unpriced</small> }
               </div>
             </div>
@@ -373,8 +387,13 @@
                     @for (placement of gift.recipients; track placement; let number = $index) {
                       <div class="gift-recipient-fields">
                         <label>{{ gift.recipients.length === 1 ? 'Recipient' : 'Recipient ' + (number + 1) }}
-                          <input [id]="'gift-recipient-' + (number + 1)" [name]="'recipient-' + number" [ngModel]="placement.recipient"
-                            (ngModelChange)="changeRecipient(placement, $event)" list="recipients" required maxlength="100" [attr.autofocus]="number === 0 ? '' : null">
+                          <select [id]="'gift-recipient-' + (number + 1)" [name]="'recipient-' + number"
+                            [ngModel]="placement.newRecipient ? null : placement.recipient"
+                            (ngModelChange)="selectRecipient(placement, $event)" [attr.autofocus]="number === 0 ? '' : null">
+                            <option [ngValue]="''" disabled>Choose recipient</option>
+                            @for (name of recipientNames; track name) { <option [ngValue]="name">{{ name }}</option> }
+                            <option [ngValue]="null">+ New recipient</option>
+                          </select>
                         </label>
                         @if (destinationGroups.length > 1) {
                           <label>{{ gift.recipients.length === 1 ? 'Group' : 'Group ' + (number + 1) }}
@@ -387,8 +406,13 @@
                           <button class="secondary remove-recipient" type="button" [attr.aria-label]="'Remove recipient ' + (number + 1)" (click)="gift.recipients.splice(number, 1)">Remove</button>
                         }
                       </div>
+                      @if (placement.newRecipient) {
+                        <label>New recipient name
+                          <input [name]="'new-recipient-' + number" [ngModel]="placement.recipient"
+                            (ngModelChange)="changeRecipient(placement, $event)" required maxlength="100">
+                        </label>
+                      }
                     }
-                    <datalist id="recipients">@for (name of recipientNames; track name) { <option [value]="name"></option> }</datalist>
                     <div class="actions">
                       <button class="secondary" type="button" [disabled]="gift.recipients.length >= 20" (click)="addRecipient(gift)">+ Add Recipient</button>
                       @if (gift.recipients.length > 1) {
@@ -406,7 +430,7 @@
                     <label>Gift <input name="gift" [(ngModel)]="gift.name" required maxlength="300"></label>
                     <div class="gift-price-field">
                       <div class="tax-price-controls">
-                        <label>Price (optional) <input name="price" type="number" inputmode="decimal" min="0" max="1000000" step="0.01" [ngModel]="gift.price" (ngModelChange)="changeGiftPrice(gift, $event)"></label>
+                        <label>Price <input name="price" type="number" inputmode="decimal" min="0" max="1000000" step="0.01" [ngModel]="gift.price" (ngModelChange)="changeGiftPrice(gift, $event)"></label>
                         <button class="secondary" type="button" [disabled]="busy || gift.price === null || taxSettings?.ratePpm == null || !!addedTax" (click)="addTaxToGift(gift)">Add tax</button>
                       </div>
                       @if (addedTax; as tax) {
@@ -457,12 +481,15 @@
                   </div>
                   <label>Notes <textarea name="notes" [(ngModel)]="gift.notes" rows="2" maxlength="4000"></textarea></label>
                   <div class="actions">
-                    <button class="primary" [disabled]="busy || !gift.name.trim()">Save gift</button>
+                    <button class="primary" [disabled]="busy || missingRecipient || !gift.name.trim()">Save gift</button>
                     <button class="secondary" type="button" (click)="closeGift()">Cancel</button>
                     @if (editingGift; as existing) {
-                      <button class="secondary" type="button" [disabled]="busy || !canMoveGift(existing.id, -1)" (click)="moveGiftByOffset(existing.id, -1)">Move up</button>
-                      <button class="secondary" type="button" [disabled]="busy || !canMoveGift(existing.id, 1)" (click)="moveGiftByOffset(existing.id, 1)">Move down</button>
-                      <button class="text-button delete" type="button" [disabled]="busy" (click)="deleting = existing">Delete gift</button>
+                      <button class="secondary delete-gift" type="button" [disabled]="busy" (click)="deleting = existing">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/>
+                        </svg>
+                        Delete gift
+                      </button>
                     }
                   </div>
                 </form>
@@ -515,7 +542,7 @@
                   }
                   <gift-ornament [index]="section.ornament"/>
                   <div><h2 tabindex="-1" [id]="'recipient-' + section.id">{{ section.name }}</h2>
-                    <span>{{ giftCount(section.gifts) }} {{ giftCount(section.gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }}</span>
+                    <span>{{ giftCount(section.gifts) }} {{ giftCount(section.gifts) === 1 ? 'gift' : 'gifts' }} · {{ totalsVisible ? (total(section.gifts) | currency) : '••••' }}</span>
                   </div>
                   @if (selecting) {
                     @let count = selectedCount(section.rows);
@@ -586,7 +613,6 @@
                               @if (row.giver) { <span class="giver" [attr.data-giver]="row.giver.trim().toLowerCase()" [attr.title]="'From ' + row.giver">{{ row.giver }}</span> }
                               @if (!gift.bundleId && !row.hasStocking && gift.category && gift.category !== row.status) { <span>{{ gift.category }}</span> }
                             </div>
-                            @if (!gift.bundleId && gift.notes) { <p class="gift-note">{{ gift.notes }}</p> }
                           </div>
                         </div></td>
                       </tr>
@@ -616,7 +642,7 @@
             @for (column of person.years; track column.year) {
               <div>
                 <h3>{{ column.year }}</h3>
-                <p class="muted">{{ giftCount(column.gifts) }} gifts · {{ total(column.gifts) | currency }} recorded · {{ unpriced(column.gifts) }} unpriced</p>
+                <p class="muted">{{ giftCount(column.gifts) }} gifts · {{ totalsVisible ? (total(column.gifts) | currency) : '••••' }} recorded · {{ unpriced(column.gifts) }} unpriced</p>
                 @for (row of column.rows; track row.gift.id) {
                   <div class="compare-gift"><span>{{ row.name }} @if (row.hasStocking) { <ng-container *ngTemplateOutlet="stockingBadge" /> }</span><span class="price">{{ row.price === null ? '—' : (row.price | currency) }}{{ row.partial ? '+' : '' }}</span></div>
                 }
