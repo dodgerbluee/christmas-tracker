@@ -737,3 +737,22 @@ func TestCombineAndSeparateGifts(t *testing.T) {
 		t.Fatalf("deleted one item: %+v", rows)
 	}
 }
+
+func TestStockingItemsDoNotAdvanceGiftNumbers(t *testing.T) {
+	items := []gift{
+		{RecipientID: 1, giftInput: giftInput{Status: "Purchased"}},
+		{RecipientID: 1, giftInput: giftInput{Status: "Purchased", Category: "Stocking"}},
+		{RecipientID: 1, giftInput: giftInput{Status: "Unspecified", Category: " stocking ", GiftNumber: "8"}},
+		{RecipientID: 1, BundleID: 1, giftInput: giftInput{Status: "Wrapped", Category: "STOCKING"}},
+		{RecipientID: 1, BundleID: 1, giftInput: giftInput{Status: "Purchased", Category: "Stocking"}},
+		{RecipientID: 1, BundleID: 2, giftInput: giftInput{Status: "Wrapped", Category: "Stocking"}},
+		{RecipientID: 1, BundleID: 2, giftInput: giftInput{Status: "Purchased"}},
+		{RecipientID: 1, giftInput: giftInput{Status: "Wrapped"}},
+	}
+	numberGifts(items)
+	for i, want := range []string{"1", "", "8", "", "", "2", "2", "3"} {
+		if items[i].GiftNumber != want || items[i].Numbered != (i == 0 || i >= 5) {
+			t.Fatalf("row %d: got %+v, want %q", i, items[i], want)
+		}
+	}
+}

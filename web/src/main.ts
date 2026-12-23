@@ -31,7 +31,7 @@ interface Gift extends GiftDetails {
 }
 interface GiftRow {
   gift: Gift; items: Gift[]; name: string; status: GiftStatus | 'Mixed'; giver: string;
-  price: number | null; partial: boolean;
+  price: number | null; partial: boolean; hasStocking: boolean;
 }
 type DropMode = 'before' | 'after' | 'combine';
 interface Placement { recipient: string; groupId: number }
@@ -700,6 +700,7 @@ class App implements OnInit {
         status: items.every(item => item.status === gift.status) ? gift.status : 'Mixed',
         giver: items.every(item => item.giver === gift.giver) ? gift.giver : 'Multiple',
         price: missing === items.length ? null : this.total(items),
+        hasStocking: items.some(item => this.isStocking(item)),
         partial: missing > 0 && missing < items.length
       });
       start = end;

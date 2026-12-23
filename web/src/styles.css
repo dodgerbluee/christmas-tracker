@@ -447,3 +447,13 @@ gift-ornament { display: flex; }
   .recipient-grid .section-heading:has(.recipient-handle) { grid-template-columns: auto minmax(0,1fr) auto; }
 }
 .giver-field { display: grid; align-content: start; gap: .5rem; min-width: 0; }
+
+.stocking-badge {
+  display: inline-flex; align-items: center; vertical-align: middle; gap: .2rem;
+  padding: .065rem .4rem; border-radius: 1rem; font-size: .72rem; font-weight: 600;
+  background: light-dark(#fae4ec, #542838); color: light-dark(#97234e, #ffb5cc);
+}
+@container (max-width: 275px) {
+  .gift-table .stocking-badge { padding: .18rem .22rem; }
+  .gift-table .stocking-badge span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

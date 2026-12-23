@@ -13,6 +13,16 @@
   </div>
 </header>
 
+<ng-template #stockingBadge>
+  <span class="stocking-badge" title="Stocking">
+    <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+      <rect x="7" y="2" width="10" height="4" rx="1"/>
+      <path d="M8 6v5H6a3.5 3.5 0 0 0 0 7h5a5 5 0 0 0 5-5V6M6 11q3 3 0 7m10-6q-4 0-4 5"/>
+    </svg>
+    <span>Stocking</span>
+  </span>
+</ng-template>
+
 <main class="shell">
   @if (error && !hasOpenModal && !(selecting && screen === 'home' && tab === 'lists')) { <p class="message error" role="alert">{{ error }}</p> }
   @if (notice && !hasOpenModal) { <p class="message" role="status">{{ notice }}</p> }
@@ -285,7 +295,8 @@
                       <div class="gift-meta">
                         <span class="status" [attr.data-status]="item.status">{{ item.status }}</span>
                         @if (item.giver) { <span class="giver" [attr.data-giver]="item.giver.trim().toLowerCase()">{{ item.giver }}</span> }
-                        @if (item.category && item.category !== item.status) { <span>{{ item.category }}</span> }
+                        @if (isStocking(item)) { <ng-container *ngTemplateOutlet="stockingBadge" /> }
+                        @else if (item.category && item.category !== item.status) { <span>{{ item.category }}</span> }
                         @if (item.splitCount > 1) { <span>Split across {{ item.splitCount }} recipients</span> }
                         @if (item.manualGiftNumber || (!item.numbered && item.giftNumber)) { <span>Original label {{ item.manualGiftNumber || item.giftNumber }}</span> }
                       </div>
@@ -370,7 +381,12 @@
                       @if (!isStocking(gift)) { <label>Category <input name="category" [(ngModel)]="gift.category" maxlength="100"></label> }
                       <button class="secondary stocking-toggle" type="button" [attr.aria-pressed]="isStocking(gift)" (click)="toggleStocking(gift)">Stocking</button>
                     </div>
-                    @if (autoNumbered(gift.status) || (gift.status === 'Unspecified' && editingGift?.numbered) || (editingGift?.bundleId && editingGift?.numbered)) {
+                    @if (isStocking(gift)) {
+                      <div class="number-info">
+                        <ng-container *ngTemplateOutlet="stockingBadge" />
+                        <p class="muted">Price included in total value. No gift count or number.</p>
+                      </div>
+                    } @else if (autoNumbered(gift.status) || (gift.status === 'Unspecified' && editingGift?.numbered) || (editingGift?.bundleId && editingGift?.numbered)) {
                       <div class="number-info">
                         <strong>Gift number
                           @if (editingGift; as saved) {
@@ -508,16 +524,17 @@
                               <span class="price">{{ row.price === null ? '—' : (row.price | currency) }}{{ row.partial ? '+' : '' }}</span>
                             </div>
                             <div class="gift-meta">
-                              @if (gift.giftNumber && (gift.numbered || !gift.bundleId)) {
+                              @if (gift.giftNumber && (gift.bundleId ? gift.numbered : !row.hasStocking)) {
                                 @if (gift.numbered) {
                                   <span class="gift-number automatic"><span class="screen-reader-only">Gift number </span>{{ gift.giftNumber }}</span>
                                 } @else {
                                   <span class="manual-number">Manual {{ gift.giftNumber }}</span>
                                 }
                               }
+                              @if (row.hasStocking) { <ng-container *ngTemplateOutlet="stockingBadge" /> }
                               @if (row.status !== 'Unspecified') { <span class="status" [attr.data-status]="row.status">{{ row.status }}</span> }
                               @if (row.giver) { <span class="giver" [attr.data-giver]="row.giver.trim().toLowerCase()" [attr.title]="'From ' + row.giver">{{ row.giver }}</span> }
-                              @if (!gift.bundleId && gift.category && gift.category !== row.status) { <span>{{ gift.category }}</span> }
+                              @if (!gift.bundleId && !row.hasStocking && gift.category && gift.category !== row.status) { <span>{{ gift.category }}</span> }
                             </div>
                             @if (!gift.bundleId && gift.notes) { <p class="gift-note">{{ gift.notes }}</p> }
                           </div>
@@ -551,7 +568,7 @@
                 <h3>{{ column.year }}</h3>
                 <p class="muted">{{ giftCount(column.gifts) }} gifts · {{ total(column.gifts) | currency }} recorded · {{ unpriced(column.gifts) }} unpriced</p>
                 @for (row of column.rows; track row.gift.id) {
-                  <div class="compare-gift"><span>{{ row.name }}</span><span class="price">{{ row.price === null ? '—' : (row.price | currency) }}{{ row.partial ? '+' : '' }}</span></div>
+                  <div class="compare-gift"><span>{{ row.name }} @if (row.hasStocking) { <ng-container *ngTemplateOutlet="stockingBadge" /> }</span><span class="price">{{ row.price === null ? '—' : (row.price | currency) }}{{ row.partial ? '+' : '' }}</span></div>
                 }
               </div>
             }

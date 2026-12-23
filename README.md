@@ -72,7 +72,7 @@ Keep the same volume when upgrading to retain users, gift lists, and sign-in set
 
 Enter a percentage in **Settings → Sales Tax**. In a gift dialog, **Add tax** rounds the estimated tax to the nearest cent and updates the price before saving.
 
-Use **Add Recipient** for a gift that goes to more than one person. **Split** divides the price across the selected recipients to the cent. **Duplicate** gives each recipient the full price. Use the group field to move a gift to another group in the same year. **Stocking** gifts and **Wish List** entries stay visible and are excluded from the gift count.
+Use **Add Recipient** for a gift that goes to more than one person. **Split** divides the price across the selected recipients to the cent. **Duplicate** gives each recipient the full price. Use the group field to move a gift to another group in the same year. **Stocking** items have their own badge. Their prices contribute to total value, but they do not count as gifts or advance gift numbering. **Wish List** entries stay visible and are excluded from the gift count.
 
 ## Organizing gifts
 

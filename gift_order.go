@@ -26,6 +26,9 @@ func giftBlocks(items []gift) [][]gift {
 // Imported gifts can have a numeric label but no recorded purchase status.
 // They participate in the same sequence without changing that status.
 func needsNumber(g gift) bool {
+	if strings.EqualFold(strings.TrimSpace(g.Category), "Stocking") {
+		return false
+	}
 	if g.Status == "Purchased" || g.Status == "Wrapped" {
 		return true
 	}
