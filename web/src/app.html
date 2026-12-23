@@ -23,6 +23,28 @@
   </span>
 </ng-template>
 
+<ng-template #sharedFields>
+  <label>Status
+    <select [(ngModel)]="changes.status" [disabled]="busy">
+      <option value="">No change</option>
+      @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
+    </select>
+  </label>
+  <label>From
+    <select [(ngModel)]="changes.giver" [disabled]="busy">
+      <option value="">No change</option>
+      @for (giver of givers; track giver) { <option [value]="giver">{{ giver }}</option> }
+      <option value="other">Other…</option>
+      <option value="clear">Clear giver</option>
+    </select>
+  </label>
+  @if (changes.giver === 'other') {
+    <label class="custom-giver">Giver name
+      <input [(ngModel)]="changes.customGiver" maxlength="100" [disabled]="busy">
+    </label>
+  }
+</ng-template>
+
 <main class="shell">
   @if (error && !hasOpenModal && !(selecting && screen === 'home' && tab === 'lists')) { <p class="message error" role="alert">{{ error }}</p> }
   @if (notice && !hasOpenModal) { <p class="message" role="status">{{ notice }}</p> }
@@ -280,35 +302,66 @@
               </tracker-modal>
             }
             @if (openedBundle; as bundle) {
-              <tracker-modal title="Combined gift" [busy]="busy" [error]="error" (dismiss)="closeBundle()">
+              <tracker-modal [title]="editingBundle ? 'Edit all items' : 'Combined gift'" [busy]="busy" [error]="error" (dismiss)="closeBundle()">
                 <div class="bundle-total">
                   <strong>{{ bundle.gift.recipient }} · {{ bundle.items.length }} items</strong>
                   <span>{{ bundle.price === null ? 'Unpriced' : (bundle.price | currency) }}{{ bundle.partial ? ' + unpriced items' : '' }}</span>
                 </div>
-                @for (item of bundle.items; track item.id) {
-                  <div class="bundle-item">
-                    <div class="gift-info">
-                      <div class="gift-title">
-                        <span>{{ item.name }}</span>
-                        <span class="price">{{ item.priceCents === null ? '—' : (item.priceCents / 100 | currency) }}</span>
-                      </div>
-                      <div class="gift-meta">
-                        <span class="status" [attr.data-status]="item.status">{{ item.status }}</span>
-                        @if (item.giver) { <span class="giver" [attr.data-giver]="item.giver.trim().toLowerCase()">{{ item.giver }}</span> }
-                        @if (isStocking(item)) { <ng-container *ngTemplateOutlet="stockingBadge" /> }
-                        @else if (item.category && item.category !== item.status) { <span>{{ item.category }}</span> }
-                        @if (item.splitCount > 1) { <span>Split across {{ item.splitCount }} recipients</span> }
-                        @if (item.manualGiftNumber || (!item.numbered && item.giftNumber)) { <span>Original label {{ item.manualGiftNumber || item.giftNumber }}</span> }
-                      </div>
-                      @if (item.notes) { <p class="gift-note">{{ item.notes }}</p> }
+                @if (editingBundle) {
+                  <div class="bundle-editor">
+                    <p class="muted">Changes apply to all {{ bundle.items.length }} items. Each item keeps its name and price.</p>
+                    <div class="fields">
+                      <ng-container *ngTemplateOutlet="sharedFields" />
+                      <label>Category
+                        <select [(ngModel)]="changes.category" [disabled]="busy">
+                          <option value="">No change</option>
+                          <option value="Stocking">Stocking</option>
+                          <option value="other">Other…</option>
+                          <option value="clear">Clear category</option>
+                        </select>
+                      </label>
+                      @if (changes.category === 'other') {
+                        <label>Category name <input [(ngModel)]="changes.customCategory" maxlength="100" [disabled]="busy"></label>
+                      }
                     </div>
-                    @if (canEdit) {
-                      <button class="secondary" [disabled]="busy" [attr.aria-label]="'Edit ' + item.name" (click)="editGift(item)">Edit</button>
+                    <label class="check-field"><input type="checkbox" [(ngModel)]="changes.replaceNotes" [disabled]="busy">Replace notes on all items</label>
+                    @if (changes.replaceNotes) {
+                      <label>New notes <textarea [(ngModel)]="changes.notes" [disabled]="busy" maxlength="4000" rows="3" placeholder="Leave blank to clear notes"></textarea></label>
                     }
+                    <div class="actions">
+                      <button class="primary" [disabled]="busy || !changes.valid" (click)="applyChanges()">Save all items</button>
+                      <button class="secondary" [disabled]="busy" (click)="cancelBundleEdit()">Cancel</button>
+                    </div>
                   </div>
-                }
-                @if (canEdit) {
-                  <button class="secondary" [disabled]="busy" (click)="separateGift(bundle.gift)">Separate gifts</button>
+                } @else {
+                  @for (item of bundle.items; track item.id) {
+                    <div class="bundle-item">
+                      <div class="gift-info">
+                        <div class="gift-title">
+                          <span>{{ item.name }}</span>
+                          <span class="price">{{ item.priceCents === null ? '—' : (item.priceCents / 100 | currency) }}</span>
+                        </div>
+                        <div class="gift-meta">
+                          <span class="status" [attr.data-status]="item.status">{{ item.status }}</span>
+                          @if (item.giver) { <span class="giver" [attr.data-giver]="item.giver.trim().toLowerCase()">{{ item.giver }}</span> }
+                          @if (isStocking(item)) { <ng-container *ngTemplateOutlet="stockingBadge" /> }
+                          @else if (item.category && item.category !== item.status) { <span>{{ item.category }}</span> }
+                          @if (item.splitCount > 1) { <span>Split across {{ item.splitCount }} recipients</span> }
+                          @if (item.manualGiftNumber || (!item.numbered && item.giftNumber)) { <span>Original label {{ item.manualGiftNumber || item.giftNumber }}</span> }
+                        </div>
+                        @if (item.notes) { <p class="gift-note">{{ item.notes }}</p> }
+                      </div>
+                      @if (canEdit) {
+                        <button class="secondary" [disabled]="busy" [attr.aria-label]="'Edit ' + item.name" (click)="editGift(item)">Edit</button>
+                      }
+                    </div>
+                  }
+                  @if (canEdit) {
+                    <div class="actions">
+                      <button class="primary" [disabled]="busy" (click)="editingBundle = true">Edit all items</button>
+                      <button class="secondary" [disabled]="busy" (click)="separateGift(bundle.gift)">Separate gifts</button>
+                    </div>
+                  }
                 }
               </tracker-modal>
             }
@@ -425,14 +478,11 @@
             <span class="screen-reader-only" id="gift-order-help">Drop in the center to combine gifts, or at the edges to reorder. Use arrow keys to move, or select two gifts to combine.</span>
             <span class="screen-reader-only" role="status">{{ orderMessage }}</span>
             @if (selecting) {
-              <div class="bulk-bar panel" role="group" aria-label="Update gift status">
+              <div class="bulk-bar panel" role="group" aria-label="Update selected gifts">
                 @if (error) { <p role="alert" class="message error">{{ error }}</p> }
                 <strong aria-live="polite">{{ selectedGifts.size }} selected</strong>
-                <select aria-label="Mark selected gifts as" [(ngModel)]="bulkStatus" [disabled]="busy">
-                  <option value="" disabled>Mark as…</option>
-                  @for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }
-                </select>
-                <button class="primary" [disabled]="busy || !selectedGifts.size || !bulkStatus" (click)="applyStatus()">Apply</button>
+                <ng-container *ngTemplateOutlet="sharedFields" />
+                <button class="primary" [disabled]="busy || !selectedGifts.size || !changes.valid" (click)="applyChanges()">Apply</button>
                 <button class="secondary" [disabled]="busy" (click)="stopSelecting()">Cancel</button>
                 @if (combination; as pair) {
                   <button class="secondary combine-selected" [disabled]="busy" (click)="moveGift(pair.gift, pair.target, 'combine')">Combine into one gift</button>

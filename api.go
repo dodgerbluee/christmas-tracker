@@ -112,7 +112,8 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 	list("PUT /api/lists/{list}/recipient-order", "editor", a.setRecipientOrder)
 	list("GET /api/lists/{list}/recipient-groups", "editor", a.recipientGroups)
 	list("POST /api/lists/{list}/gifts", "editor", a.saveGift)
-	list("PUT /api/lists/{list}/gifts/status", "editor", a.setGiftStatuses)
+	list("PUT /api/lists/{list}/gifts/status", "editor", a.updateGifts)
+	list("PATCH /api/lists/{list}/gifts", "editor", a.updateGifts)
 	list("PUT /api/lists/{list}/gifts/{gift}", "editor", a.saveGift)
 	list("DELETE /api/lists/{list}/gifts/{gift}/bundle", "editor", a.separateGift)
 	list("PUT /api/lists/{list}/gifts/{gift}/order", "editor", a.moveGift)
@@ -287,28 +288,69 @@ func (a *app) setRecipientOrder(w http.ResponseWriter, r *http.Request, tx *sql.
 	finish(w, tx, nil)
 }
 
-func (a *app) setGiftStatuses(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
+func (a *app) updateGifts(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
+	// Missing fields keep each item's value. An explicit empty string clears it.
 	var input struct {
-		IDs    []int64 `json:"ids"`
-		Status string  `json:"status"`
+		IDs      []int64 `json:"ids"`
+		Status   *string `json:"status"`
+		Giver    *string `json:"giver"`
+		Category *string `json:"category"`
+		Notes    *string `json:"notes"`
+		BundleID *int64  `json:"bundleId"`
 	}
 	if !decode(w, r, &input) {
 		return
 	}
-	status, wish, ok := storedGiftStatus(input.Status)
-	if !ok || len(input.IDs) == 0 {
-		problem(w, 400, "Choose gifts and a valid status")
+	if len(input.IDs) == 0 || (input.Status == nil && input.Giver == nil && input.Category == nil && input.Notes == nil) {
+		problem(w, 400, "Choose gifts and at least one change")
 		return
 	}
-	// Update only status fields. A missing or moved gift rolls back the entire selection.
+	if (input.Giver != nil && len(*input.Giver) > 100) || (input.Category != nil && len(*input.Category) > 100) || (input.Notes != nil && len(*input.Notes) > 4000) {
+		problem(w, 400, "Gift details exceed the allowed limits")
+		return
+	}
+	var wish bool
+	if input.Status != nil {
+		status, isWish, ok := storedGiftStatus(*input.Status)
+		if !ok {
+			problem(w, 400, "Choose a valid status")
+			return
+		}
+		input.Status = &status
+		wish = isWish
+	}
+	if input.BundleID != nil {
+		rows, err := tx.Query(`SELECT g.id FROM gifts g JOIN gift_bundles b ON b.gift_id=g.id
+			WHERE g.list_id=? AND b.bundle_id=? ORDER BY g.id`, list, *input.BundleID)
+		ids, err := collect(rows, err, func(row *sql.Rows, id *int64) error { return row.Scan(id) })
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		slices.Sort(input.IDs)
+		if !slices.Equal(ids, input.IDs) {
+			problem(w, 409, "This combined gift has changed. Refresh the list and try again.")
+			return
+		}
+	}
 	for _, id := range input.IDs {
+		// Older imports infer Wish List from category until an explicit flag exists.
+		if input.Category != nil && input.Status == nil {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO gift_flags(gift_id,wish_list)
+				SELECT id,lower(category)='wish list' FROM gifts WHERE list_id=? AND id=?`, list, id); err != nil {
+				serverError(w, err)
+				return
+			}
+		}
 		var updated int64
-		err := tx.QueryRow(`UPDATE gifts SET status=? WHERE list_id=? AND id=? RETURNING id`, status, list, id).Scan(&updated)
+		err := tx.QueryRow(`UPDATE gifts SET status=COALESCE(?,status),giver=COALESCE(?,giver),
+			category=COALESCE(?,category),notes=COALESCE(?,notes)
+			WHERE list_id=? AND id=? RETURNING id`, input.Status, input.Giver, input.Category, input.Notes, list, id).Scan(&updated)
 		if errors.Is(err, sql.ErrNoRows) {
 			problem(w, 409, "A selected gift is no longer in this list. Refresh and try again.")
 			return
 		}
-		if err == nil {
+		if err == nil && input.Status != nil {
 			_, err = tx.Exec(`INSERT INTO gift_flags(gift_id,wish_list) VALUES (?,?)
 				ON CONFLICT(gift_id) DO UPDATE SET wish_list=excluded.wish_list`, updated, wish)
 		}

@@ -44,6 +44,37 @@ type GiftDraft = Omit<GiftDetails, 'priceCents' | 'recipient'> & {
 interface CompareYear { year: number; gifts: Gift[]; rows: GiftRow[] }
 interface Comparison { id: number; recipient: string; years: CompareYear[] }
 
+class GiftChanges {
+  status: GiftStatus | '' = '';
+  giver = '';
+  customGiver = '';
+  category = '';
+  customCategory = '';
+  replaceNotes = false;
+  notes = '';
+
+  get valid() {
+    if (this.giver === 'other' && !this.customGiver.trim()) return false;
+    if (this.category === 'other' && !this.customCategory.trim()) return false;
+    return !!(this.status || this.giver || this.category || this.replaceNotes);
+  }
+
+  private value(choice: string, custom: string) {
+    if (choice === 'other') return custom.trim();
+    if (choice === 'clear') return '';
+    return choice || undefined;
+  }
+
+  get patch() {
+    return {
+      status: this.status || undefined,
+      giver: this.value(this.giver, this.customGiver),
+      category: this.value(this.category, this.customCategory),
+      notes: this.replaceNotes ? this.notes : undefined
+    };
+  }
+}
+
 class RequestError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
@@ -129,7 +160,8 @@ class App implements OnInit {
   dropTarget?: { id: number; mode: DropMode };
   selecting = false;
   selectedGifts = new Set<number>();
-  bulkStatus: GiftStatus | '' = '';
+  changes = new GiftChanges();
+  editingBundle = false;
   orderMessage = '';
   leftYear = this.currentYear - 1;
   rightYear = this.currentYear;
@@ -602,6 +634,7 @@ class App implements OnInit {
   }
 
   private closeEditors() {
+    this.editingBundle = false;
     this.openedBundle = undefined;
     this.stopSelecting();
     this.endRecipientDrag();
@@ -708,9 +741,15 @@ class App implements OnInit {
     return rows;
   }
 
+  cancelBundleEdit() {
+    this.editingBundle = false;
+    this.changes = new GiftChanges();
+    this.error = '';
+  }
+
   closeBundle() {
     this.openedBundle = undefined;
-    this.error = '';
+    this.cancelBundleEdit();
   }
 
   startRecipientDrag(event: DragEvent, id: number) {
@@ -824,7 +863,7 @@ class App implements OnInit {
   stopSelecting() {
     this.selecting = false;
     this.selectedGifts.clear();
-    this.bulkStatus = '';
+    this.changes = new GiftChanges();
   }
 
   toggleSelection(rows: GiftRow[], checked: boolean) {
@@ -838,19 +877,25 @@ class App implements OnInit {
     return rows.filter(({ gift }) => this.selectedGifts.has(gift.id)).length;
   }
 
-  applyStatus() {
-    if (!this.list || !this.canEdit || !this.bulkStatus || !this.selectedGifts.size) return;
+  applyChanges() {
+    if (!this.list || !this.canEdit || !this.changes.valid) return;
+    const bundle = this.openedBundle;
+    const rows = bundle ? [bundle] : this.giftSections.flatMap(section => section.rows)
+      .filter(row => this.selectedGifts.has(row.gift.id));
+    if (!rows.length) return;
+    const ids = rows.flatMap(row => row.items.map(item => item.id));
     const path = '/lists/' + this.list.id + '/gifts';
-    const count = this.selectedGifts.size;
-    const ids = this.giftSections.flatMap(section => section.rows)
-      .filter(row => this.selectedGifts.has(row.gift.id))
-      .flatMap(row => row.items.map(item => item.id));
-    const status = this.bulkStatus;
     return this.act(async () => {
-      await api(path + '/status', 'PUT', { ids, status });
+      await api(path, 'PATCH', { ids, bundleId: bundle?.gift.bundleId, ...this.changes.patch });
       this.gifts = await api<Gift[]>(path);
-      this.stopSelecting();
-      this.orderMessage = `${count} ${count === 1 ? 'gift' : 'gifts'} marked ${status}.`;
+      if (bundle) {
+        this.cancelBundleEdit();
+        this.openedBundle = this.giftSections.flatMap(section => section.rows)
+          .find(row => row.gift.bundleId === bundle.gift.bundleId);
+      } else {
+        this.stopSelecting();
+        this.orderMessage = `${rows.length} ${rows.length === 1 ? 'gift' : 'gifts'} updated.`;
+      }
     });
   }
 

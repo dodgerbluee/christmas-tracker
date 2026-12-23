@@ -756,3 +756,73 @@ func TestStockingItemsDoNotAdvanceGiftNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedGiftEdits(t *testing.T) {
+	a := testApp(t)
+	hash, err := passwordHash("shared-edit-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`INSERT INTO users(username,password) VALUES ('alice',?),('bob',?);
+		INSERT INTO groups(id,owner,name) VALUES (1,1,'Kids');
+		INSERT INTO lists(id,group_id,owner,year) VALUES (1,1,1,2026),(2,1,1,2025);
+		INSERT INTO shares VALUES (1,2,'viewer');
+		INSERT INTO recipients(id,owner,name) VALUES (1,1,'Alex'),(2,1,'Jamie');
+		INSERT INTO gifts(id,list_id,owner,recipient_id,name,price_cents,status,giver,category,notes) VALUES
+		(1,1,1,1,'Book',400,'Purchased','GG','Reading','First'),
+		(2,1,1,1,'Pen',NULL,'Idea','Home','Wish List','Second'),
+		(3,1,1,2,'Ball',600,'Wrapped','GG','','Third'),
+		(4,2,1,1,'Game',700,'Idea','','','');
+		INSERT INTO gift_bundles VALUES (1,7),(2,7);
+		INSERT INTO gift_flags(gift_id,split_count) VALUES (1,2)`, hash, hash); err != nil {
+		t.Fatal(err)
+	}
+	h := a.handler(t.TempDir())
+	login := func(name string) *http.Cookie {
+		return sessionFrom(t, request(t, h, "POST", "/api/auth/login", `{"username":"`+name+`","password":"shared-edit-test"}`, nil, 204))
+	}
+	alice, bob := login("alice"), login("bob")
+	const path = "/api/lists/1/gifts"
+	read := func() []gift {
+		t.Helper()
+		var rows []gift
+		if err := json.Unmarshal(request(t, h, "GET", path, "", alice, 200).Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 3 {
+			t.Fatalf("got %d rows", len(rows))
+		}
+		return rows
+	}
+	const giver = `{"ids":[1,2,3],"giver":"Santa"}`
+	request(t, h, "PATCH", path, giver, bob, 403)
+	request(t, h, "PATCH", path, `{"ids":[1,2]}`, alice, 400)
+	request(t, h, "PATCH", path, `{"ids":[1,2],"status":"Bad","giver":"GG"}`, alice, 400)
+	request(t, h, "PATCH", path, `{"ids":[1],"bundleId":7,"giver":"Home"}`, alice, 409)
+	request(t, h, "PATCH", path, `{"ids":[1,4],"giver":"MD","notes":"Oops"}`, alice, 409)
+	if rows := read(); rows[0].Giver != "GG" || rows[0].Notes != "First" || rows[1].Giver != "Home" {
+		t.Fatalf("unexpected partial update: %+v", rows)
+	}
+	request(t, h, "PATCH", path, giver, alice, 204)
+	rows := read()
+	for i, status := range []string{"Purchased", "Wish List", "Wrapped"} {
+		if rows[i].Giver != "Santa" || rows[i].Status != status {
+			t.Fatalf("giver-only update: %+v", rows)
+		}
+	}
+	request(t, h, "PATCH", path, `{"ids":[2,1],"bundleId":7,"category":"Stocking"}`, alice, 204)
+	rows = read()
+	if rows[0].Numbered || rows[1].Status != "Wish List" || rows[1].Notes != "Second" {
+		t.Fatalf("category-only update: %+v", rows)
+	}
+	request(t, h, "PATCH", path, `{"ids":[1,2],"bundleId":7,"status":"Wrapped","giver":"","notes":"Together","category":""}`, alice, 204)
+	rows = read()
+	for _, item := range rows[:2] {
+		if item.Status != "Wrapped" || item.Giver != "" || item.Category != "" || item.Notes != "Together" || item.BundleID != 7 || item.GiftNumber != "1" {
+			t.Fatalf("unexpected combined edit: %+v", item)
+		}
+	}
+	if rows[0].SplitCount != 2 || rows[0].PriceCents == nil || *rows[0].PriceCents != 400 || rows[1].PriceCents != nil || rows[2].Notes != "Third" || rows[2].Giver != "Santa" {
+		t.Fatalf("unrelated details changed: %+v", rows)
+	}
+}
