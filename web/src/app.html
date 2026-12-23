@@ -322,7 +322,18 @@
                       }
                     </div>
                     <label>Status <select name="status" [(ngModel)]="gift.status">@for (status of statuses; track status) { <option [value]="status">{{ status }}</option> }</select></label>
-                    <label>From <input name="giver" [(ngModel)]="gift.giver" maxlength="100"></label>
+                    <div class="giver-field">
+                      <label>From
+                        <select name="giver" [ngModel]="customGiver ? 'other' : gift.giver" (ngModelChange)="changeGiver(gift, $event)">
+                          <option value="">Not specified</option>
+                          @for (giver of givers; track giver) { <option [value]="giver">{{ giver }}</option> }
+                          <option value="other">Other…</option>
+                        </select>
+                      </label>
+                      @if (customGiver) {
+                        <label>Giver name <input name="customGiver" [(ngModel)]="gift.giver" maxlength="100"></label>
+                      }
+                    </div>
                     <div class="category-control">
                       @if (!isStocking(gift)) { <label>Category <input name="category" [(ngModel)]="gift.category" maxlength="100"></label> }
                       <button class="secondary stocking-toggle" type="button" [attr.aria-pressed]="isStocking(gift)" (click)="toggleStocking(gift)">Stocking</button>

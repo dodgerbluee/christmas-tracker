@@ -17,6 +17,7 @@
             "tsConfig": "tsconfig.json",
             "polyfills": ["zone.js"],
             "styles": ["src/styles.css", "src/controls.css"],
+            "outputHashing": "all",
             "optimization": true
           }
         }

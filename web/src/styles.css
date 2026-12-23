@@ -430,3 +430,4 @@ gift-ornament { display: flex; }
 @container (max-width: 165px) {
   .recipient-grid .section-heading:has(.recipient-handle) { grid-template-columns: auto minmax(0,1fr) auto; }
 }
+.giver-field { display: grid; align-content: start; gap: .5rem; min-width: 0; }

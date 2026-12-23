@@ -66,6 +66,8 @@ class App implements OnInit {
   theme: Theme = this.readTheme();
   private readonly systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
   readonly currentYear = new Date().getFullYear();
+  readonly givers = ['GG', 'Home', 'Santa'];
+  customGiver = false;
   readonly statuses: GiftStatus[] = ['Idea', 'Wish List', 'Purchased', 'Wrapped', 'Unspecified'];
   session?: Session;
   screen: 'home' | 'settings' | 'admin' = 'home';
@@ -837,7 +839,13 @@ class App implements OnInit {
     return status === 'Purchased' || status === 'Wrapped';
   }
 
+  changeGiver(gift: GiftDraft, value: string) {
+    this.customGiver = value === 'other';
+    gift.giver = this.customGiver ? '' : value;
+  }
+
   editGift(gift?: Gift, recipient = '') {
+    this.customGiver = !!gift?.giver && !this.givers.includes(gift.giver);
     this.addedTax = undefined;
     this.deleting = undefined;
     this.draft = {
