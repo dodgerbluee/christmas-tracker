@@ -1,6 +1,6 @@
 import { Component, ElementRef, EventEmitter, HostListener, Input, Output, ViewChild } from '@angular/core';
 
-export type AccountAction = 'home' | 'compare' | 'settings' | 'theme' | 'admin' | 'logout';
+export type AccountAction = 'home' | 'compare' | 'checklist' | 'settings' | 'theme' | 'admin' | 'logout';
 
 @Component({
   selector: 'account-menu',
@@ -27,6 +27,7 @@ export type AccountAction = 'home' | 'compare' | 'settings' | 'theme' | 'admin' 
                   @switch (item.action) {
                     @case ('home') { <path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 21v-7h6v7"/> }
                     @case ('compare') { <path d="M8 3v18M16 3v18M3 8l5-5 5 5m-2 8 5 5 5-5"/> }
+                    @case ('checklist') { <rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/> }
                     @case ('settings') { <path d="m12 2 2 3 3-1 1 4 4 1v4l-4 1-1 4-3-1-2 3-2-3-3 1-1-4-4-1V9l4-1 1-4 3 1z"/><circle cx="12" cy="11" r="3"/> }
                     @case ('theme') {
                       @if (dark) { <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/> }
@@ -55,6 +56,7 @@ export class AccountMenu {
   open = false;
   readonly actions: {action: AccountAction, label: string}[] = [
     { action: 'home', label: 'Home' }, { action: 'compare', label: 'Compare years' },
+    { action: 'checklist', label: 'Christmas Checklist' },
     { action: 'settings', label: 'Settings' }, { action: 'theme', label: '' },
     { action: 'admin', label: 'Admin' }, { action: 'logout', label: 'Logout' }
   ];

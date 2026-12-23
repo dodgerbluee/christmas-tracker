@@ -6,6 +6,9 @@ import { GiftOrnament } from './ornament';
 import { TrackerModal } from './modal';
 import { AccountAction, AccountMenu } from './account-menu';
 
+type HomeTab = 'lists' | 'compare' | 'checklist';
+interface ChecklistTask { id: number; name: string; yearly: boolean; done: boolean }
+
 type Theme = 'system' | 'light' | 'dark';
 
 type Role = 'owner' | 'viewer' | 'editor';
@@ -131,7 +134,12 @@ class App implements OnInit {
   error = '';
   notice = '';
   busy = false;
-  tab: 'lists' | 'compare' = 'lists';
+  tab: HomeTab = 'lists';
+  checklistYear = this.currentYear;
+  tasks: ChecklistTask[] = [];
+  taskName = '';
+  taskYearly = true;
+  removingTask?: ChecklistTask;
   totalsVisible = false;
   year = this.currentYear;
   lists: GiftList[] = [];
@@ -264,7 +272,8 @@ class App implements OnInit {
       case 'settings': return this.openSettings();
       case 'admin': return this.openAdmin();
       case 'home': this.screen = 'home'; this.tab = 'lists'; return this.chooseYear(this.year);
-      case 'compare': this.screen = 'home'; return this.showComparison();
+      case 'compare': return this.switchView('compare');
+      case 'checklist': return this.switchView('checklist');
     }
   }
 
@@ -510,6 +519,11 @@ class App implements OnInit {
   }
 
   private clearData() {
+    this.tasks = [];
+    this.taskName = '';
+    this.taskYearly = true;
+    this.removingTask = undefined;
+    this.checklistYear = this.currentYear;
     this.totalsVisible = false;
     this.dismissAccountModal();
     this.listOptionsOpen = false;
@@ -543,10 +557,15 @@ class App implements OnInit {
   get ownedLists() { return this.lists.filter(list => list.year === this.year && list.role === 'owner'); }
   get sharedLists() { return this.lists.filter(list => list.role !== 'owner'); }
   get owners() { return [...new Set(this.lists.map(list => list.owner))]; }
-  get hasOpenModal() { return this.creating || this.sharing || !!this.openedBundle || !!this.draft || this.linking || this.accountModal !== null || this.listOptionsOpen; }
+  get hasOpenModal() { return !!this.removingTask || this.creating || this.sharing || !!this.openedBundle || !!this.draft || this.linking || this.accountModal !== null || this.listOptionsOpen; }
 
-  switchView(view: 'lists' | 'compare') {
+  switchView(view: HomeTab) {
     this.screen = 'home';
+    if (view === 'checklist') {
+      this.closeEditors();
+      this.tab = view;
+      return this.loadChecklist(this.year);
+    }
     if (view === 'compare') return this.showComparison();
     this.tab = 'lists';
     return this.chooseYear(this.year);
@@ -1146,6 +1165,48 @@ class App implements OnInit {
       await api('/lists/' + list.id + '/shares/' + encodeURIComponent(username), 'DELETE');
       this.shares = this.shares.filter(share => share.username !== username);
       this.notice = 'Access removed.';
+    });
+  }
+
+  get completedTasks() { return this.tasks.filter(task => task.done).length; }
+
+  loadChecklist(year: number) {
+    this.tasks = [];
+    this.checklistYear = year;
+    return this.act(async () => {
+      this.tasks = await api<ChecklistTask[]>('/checklist/' + year);
+    });
+  }
+
+  addTask(field: HTMLInputElement) {
+    const name = this.taskName.trim();
+    if (!name) return;
+    return this.act(async () => {
+      const task = await api<ChecklistTask>('/checklist/' + this.checklistYear, 'POST', { name, yearly: this.taskYearly });
+      this.tasks.push(task);
+      this.taskName = '';
+      requestAnimationFrame(() => field.focus());
+    });
+  }
+
+  toggleTask(task: ChecklistTask, checkbox: HTMLInputElement) {
+    const done = checkbox.checked;
+    task.done = done;
+    return this.act(async () => {
+      try {
+        await api('/checklist/' + this.checklistYear + '/' + task.id, 'PUT', { done });
+      } catch (error) {
+        task.done = checkbox.checked = !done;
+        throw error;
+      }
+    });
+  }
+
+  removeTask(task: ChecklistTask) {
+    return this.act(async () => {
+      await api('/checklist/' + this.checklistYear + '/' + task.id, 'DELETE');
+      this.tasks = this.tasks.filter(item => item.id !== task.id);
+      this.removingTask = undefined;
     });
   }
 

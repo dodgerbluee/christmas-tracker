@@ -139,3 +139,18 @@ WHEN (SELECT count(*) FROM gift_bundles WHERE bundle_id=OLD.bundle_id)=1
 BEGIN
  DELETE FROM gift_bundles WHERE bundle_id=OLD.bundle_id;
 END;
+
+CREATE TABLE IF NOT EXISTS checklist_tasks (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ name TEXT NOT NULL,
+ start_year INTEGER NOT NULL CHECK (start_year BETWEEN 1900 AND 9999),
+ yearly INTEGER NOT NULL CHECK (yearly IN (0,1)),
+ last_year INTEGER
+);
+CREATE INDEX IF NOT EXISTS checklist_owner ON checklist_tasks(owner, start_year);
+CREATE TABLE IF NOT EXISTS checklist_completions (
+ task_id INTEGER NOT NULL REFERENCES checklist_tasks(id) ON DELETE CASCADE,
+ year INTEGER NOT NULL CHECK (year BETWEEN 1900 AND 9999),
+ PRIMARY KEY (task_id, year)
+);

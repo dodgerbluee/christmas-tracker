@@ -94,6 +94,10 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 			handler(w, r, tx, id, owner, user)
 		})
 	}
+	auth("GET /api/checklist/{year}", a.checklist)
+	auth("POST /api/checklist/{year}", a.checklist)
+	auth("PUT /api/checklist/{year}/{task}", a.checklist)
+	auth("DELETE /api/checklist/{year}/{task}", a.checklist)
 	auth("GET /api/account/preferences", a.accountPreferences)
 	auth("GET /api/account/tax", a.taxPreferences)
 	auth("PUT /api/account/tax", a.saveTaxPreferences)

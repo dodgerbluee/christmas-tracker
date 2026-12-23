@@ -528,3 +528,43 @@ gift-ornament { display: flex; }
   .secondary.delete-gift { width: 100%; }
   .list-summary .total-value { font-size: .69rem; column-gap: 0; }
 }
+
+/* Christmas checklist */
+.checklist { max-width: 48rem; margin-inline: auto; }
+.checklist-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.checklist-panel { overflow: hidden; }
+.task-summary {
+  display: grid; gap: .65rem; padding: 1.4rem;
+  background: url(snow.svg), url(winter.svg) right bottom / auto 100% no-repeat, linear-gradient(110deg,#205e51,#10473d);
+  color: white; font-size: 1.1rem;
+}
+.task-summary progress { width: 55%; height: .5rem; appearance: none; background: #ffffff38; border: none; border-radius: 1rem; overflow: hidden; }
+.task-summary progress::-webkit-progress-bar { background: transparent; }
+.task-summary progress::-webkit-progress-value { background: #a6e0ba; }
+.task-summary progress::-moz-progress-bar { background: #a6e0ba; }
+.task-entry { grid-template-columns: 1fr 9rem auto; align-items: end; padding: 1.25rem; }
+.tasks { padding: 0; margin: 0; list-style: none; }
+.tasks li { border-top: 1px solid var(--border); display: flex; align-items: center; gap: .7rem; padding: .45rem .65rem .45rem 1.25rem; }
+.tasks label { flex: 1; overflow-wrap: anywhere; font-size: .96rem; font-weight: 500; }
+.tasks input:checked + span { color: var(--muted); text-decoration: line-through; }
+.task-period { font-size: .75rem; font-weight: 600; background: var(--surface-muted); color: var(--muted); border-radius: 1rem; padding: .15rem .6rem; }
+.task-period.yearly { color: var(--evergreen); background: var(--wash); }
+.task-remove { display: grid; place-items: center; width: var(--control-size); height: var(--control-size); border: none; background: transparent; color: var(--muted); border-radius: var(--control-radius); }
+.task-remove:hover { background: var(--error-bg); color: var(--red); }
+.tasks .task-empty { justify-content: center; text-align: center; color: var(--muted); padding: 1.5rem; font-size: .91rem; }
+.task-confirm { overflow-wrap: anywhere; margin-bottom: 1rem; }
+@media (max-width: 900px) {
+  .workspace-nav { gap: .8rem; }
+  .workspace-nav button .icon { display: none; }
+}
+@media (max-width: 800px) {
+  .nav-christmas { display: none; }
+}
+@media (max-width: 560px) {
+  .task-entry { grid-template-columns: 1fr auto; gap: .65rem; padding: 1rem; }
+  .task-entry label:first-child { grid-column: 1 / -1; }
+  .tasks li { gap: .3rem; padding-inline: 1rem .3rem; }
+  .task-summary { padding: 1rem; background-size: auto, 38% auto, auto; font-size: .96rem; }
+  .checklist-heading h1 { font-size: clamp(1rem, 5.4vw, 1.4rem); }
+  .workspace-nav { gap: .25rem; }
+}

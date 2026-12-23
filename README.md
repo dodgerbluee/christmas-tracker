@@ -83,3 +83,7 @@ Drag a gift by its grip. Drop near an edge to reorder, or in the middle of anoth
 The summary tracks **Purchased**, **Received**, and **Wrapped** as cumulative percentages of **Total gifts**. Mark a gift Received when it arrives. A wrapped gift counts toward all three percentages. Wish List and Stocking items are excluded. A combined gift counts once and reaches each stage when all its included items do.
 
 Purchased, received, and wrapped gifts share a sequence with imported gifts that have a positive numeric label and unspecified status. Each recipient starts at 1. A combined gift takes one number when any item qualifies. Reordering updates the displayed numbers and preserves the original labels.
+
+## Christmas Checklist
+
+The **Christmas Checklist** tab opens your personal checklist for the selected year. It works even if you have no gift lists. Add a task as **Yearly** to have it appear unchecked each new year, or **One-time** to keep it in just the selected year. Use the year arrows to review earlier checkmarks or plan ahead. Removing a yearly task stops it from the selected year onward and preserves earlier years.
