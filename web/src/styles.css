@@ -200,9 +200,13 @@ account-menu, .masthead .quiet { margin-left: auto; }
 .list-toolbar { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
 .mobile-year { display: none; }
 .list-toolbar h1 { min-width: 0; max-width: 100%; }
-.list-picker { padding: 0; letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; min-height: 42px; }
+.list-picker { position: relative; overflow-wrap: anywhere; min-height: var(--control-size); }
+/* Size the native picker to the visible group name, even with long shared group labels. */
+.list-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font: 400 1rem/1.4 system-ui, sans-serif; letter-spacing: normal; }
+.list-picker:has(select:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .list-picker:hover { color: var(--muted); }
 .list-toolbar .actions { margin-left: auto; gap: .65rem; }
+.list-options { min-height: var(--control-size); }
 .list-toolbar .primary { background: #be3740; padding-inline: 1.1rem; }
 .list-toolbar .primary:hover:not(:disabled) { background: #a52931; }
 .year-control { display: inline-grid; grid-template-columns: auto 3.3rem auto; background: var(--paper); border: 1px solid var(--border); border-radius: var(--control-radius); }
@@ -398,7 +402,8 @@ gift-ornament { display: flex; }
 .bundle-editor .custom-giver { grid-column: 1 / -1; }
 .bulk-bar .message { margin: 0; grid-column: 1 / -1; }
 @media (max-width: 720px) {
-  .list-toolbar .actions { gap: .35rem; }
+  .list-toolbar .actions { width: 100%; gap: .35rem; }
+  .list-toolbar .list-options { margin-right: auto; font-size: .8rem; }
   .list-toolbar .select-mode { padding-inline: .6rem; }
 }
 @media (max-width: 640px) {

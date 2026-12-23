@@ -171,9 +171,23 @@
     <div class="workspace-controls">
       @if (tab === 'lists') {
         <div class="list-toolbar">
-          <h1><button class="list-picker" type="button" #listOptionsTrigger [disabled]="busy" aria-haspopup="dialog" [attr.aria-label]="(list?.group || 'Gift lists') + ' ' + year + ', list options'" (click)="openListOptions(listOptionsTrigger)">
-            <span>{{ list?.group || 'Gift lists' }}<span class="mobile-year"> · {{ year }}</span></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-          </button></h1>
+          <h1 class="list-picker">
+            <span>{{ list?.group || 'Gift lists' }}<span class="mobile-year"> · {{ year }}</span></span>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            <select aria-label="Group" [ngModel]="list?.id ?? null" [disabled]="busy || (!ownedLists.length && !sharedLists.length)" (ngModelChange)="selectListById($event)">
+              @if (!list) { <option [ngValue]="null" disabled>Select a group</option> }
+              @if (ownedLists.length) {
+                <optgroup label="My groups">
+                  @for (item of ownedLists; track item.id) { <option [ngValue]="item.id">{{ item.group }}</option> }
+                </optgroup>
+              }
+              @if (sharedLists.length) {
+                <optgroup label="Shared with me">
+                  @for (item of sharedLists; track item.id) { <option [ngValue]="item.id">{{ item.group }} · {{ item.owner }} · {{ item.year }}</option> }
+                </optgroup>
+              }
+            </select>
+          </h1>
             <div class="year-control">
               <button type="button" class="icon-button" aria-label="Previous year" [disabled]="busy || year <= 1900" (click)="chooseYear(year - 1)">‹</button>
               <input id="year" aria-label="Year" #yearInput type="number" min="1900" max="9999" list="known-years" [value]="year" (change)="yearInput.validity.valid && yearInput.value && chooseYear(yearInput.valueAsNumber)" [disabled]="busy">
@@ -181,6 +195,7 @@
             </div>
             <datalist id="known-years">@for (option of years; track option) { <option [value]="option"></option> }</datalist>
           <div class="actions">
+            <button type="button" class="text-button list-options" #listOptionsTrigger [disabled]="busy" aria-haspopup="dialog" (click)="openListOptions(listOptionsTrigger)">Show all list options</button>
             @if (list?.role === 'owner') {
               <button class="secondary share" #shareTrigger [disabled]="busy" (click)="showSharing(shareTrigger)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M5 11H3v10h18V11h-2"/></svg>Share</button>
             }
@@ -224,21 +239,6 @@
                     <button type="button" class="icon-button" aria-label="Next year" [disabled]="busy || year >= 9999" (click)="chooseYear(year + 1)">›</button>
                   </div>
                 </div>
-                <label>Group
-                  <select [ngModel]="list?.id ?? null" [disabled]="busy || (!ownedLists.length && !sharedLists.length)" (ngModelChange)="selectListById($event)">
-                    @if (!list) { <option [ngValue]="null" disabled>Select a group</option> }
-                    @if (ownedLists.length) {
-                      <optgroup label="My groups">
-                        @for (item of ownedLists; track item.id) { <option [ngValue]="item.id">{{ item.group }}</option> }
-                      </optgroup>
-                    }
-                    @if (sharedLists.length) {
-                      <optgroup label="Shared with me">
-                        @for (item of sharedLists; track item.id) { <option [ngValue]="item.id">{{ item.group }} · {{ item.owner }} · {{ item.year }}</option> }
-                      </optgroup>
-                    }
-                  </select>
-                </label>
                 @if (giftSections.length > 1) {
                   <label>Jump to recipient
                     <select #recipientJumpOptions (change)="jumpFromOptions(recipientJumpOptions)">
