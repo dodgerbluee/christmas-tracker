@@ -239,7 +239,13 @@ account-menu, .masthead .quiet { margin-left: auto; }
 .list-summary small { position: absolute; inset: 100% 0 auto; color: #d6ebe0; }
 
 /* Recipient columns */
-.recipient-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 177px),1fr)); gap: 1rem; align-items: start; }
+.recipient-grid {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+  /* Allow four columns at most and wrap before the cards get too narrow. */
+  grid-template-columns: repeat(auto-fit, minmax(max(14rem, calc(25% - .75rem)), 1fr));
+}
 .recipient-grid .recipient { margin: 0; container-type: inline-size; overflow: clip; scroll-margin-top: .5rem; }
 .recipient-grid .section-heading { position: sticky; top: 0; z-index: 1; padding: 1rem; justify-content: start; gap: .65rem; background: light-dark(#e2f2e9,#203d33); }
 .recipient-grid .recipient[data-ornament="1"] .section-heading { background: light-dark(#fce9e7,#492e32); }
@@ -254,6 +260,7 @@ gift-ornament { display: flex; }
 .add-person:hover { background: var(--paper); }
 .gift-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .9rem; }
 .gift-table td { padding: .52rem 1rem .52rem .4rem; overflow-wrap: anywhere; }
+.gift-table tr:only-child td { padding-inline-start: 1rem; }
 .gift-table tr + tr td { border-top: 1px solid var(--border); }
 .gift-name-cell { display: flex; align-items: center; gap: .35rem; }
 .gift-info { flex: 1; min-width: 0; }
@@ -280,6 +287,7 @@ gift-ornament { display: flex; }
   .section-heading h2 { font-size: 1rem; }
   .recipient-grid .section-heading span, .gift-title .price { font-size: .78rem; }
   .gift-table td { padding: .36rem .5rem .36rem .2rem; }
+  .gift-table tr:only-child td { padding-inline-start: .6rem; }
   .gift-table { font-size: .84rem; }
   .gift-name-cell { gap: .2rem; }
   .gift-meta { gap: .12rem .25rem; }
@@ -300,6 +308,14 @@ gift-ornament { display: flex; }
   .recipient-grid .section-heading { grid-template-columns: 1fr auto; }
   .gift-meta .giver { padding-inline: .25rem; font-size: .68rem; }
   gift-ornament { display: none; }
+}
+@media (min-width: 721px) and (max-height: 820px) {
+  main:has(.recipient-grid > .recipient:nth-child(5)) {
+    padding-bottom: .75rem;
+    .workspace-controls { margin-block: .85rem; }
+    .list-summary { min-height: 6.4rem; margin-bottom: .85rem; }
+    .recipient-grid .section-heading { padding-block: .55rem; }
+  }
 }
 @media (max-width: 1000px) {
   .list-summary > div { width: 22%; }
@@ -325,7 +341,7 @@ gift-ornament { display: flex; }
   .list-summary .icon { width: .95rem; }
   .list-summary strong { font-size: clamp(1rem,4.5vw,1.5rem); }
   .list-summary::before, .list-summary::after { width: 22%; bottom: -4%; }
-  .recipient-grid { gap: .55rem; grid-template-columns: repeat(auto-fit,minmax(min(46%, 200px),1fr)); }
+  .recipient-grid { gap: .55rem; grid-template-columns: repeat(auto-fit, minmax(46%, 1fr)); }
   .comparison > div { padding: .6rem; }
   .compare-gift { font-size: .85rem; }
 }
