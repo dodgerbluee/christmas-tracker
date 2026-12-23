@@ -78,6 +78,6 @@ Use **Add Recipient** for a gift that goes to more than one person. **Split** di
 
 Drag the six-dot grip next to a recipient’s name onto another card to change the order. You can also use **List options → Recipient order**. Everyone sharing that group and year sees the same order.
 
-Drag a gift by its grip. Drop near an edge to reorder, or in the middle of another gift for that recipient to combine them. You can also select two items and choose **Combine into one gift**. The items keep their own prices, notes, givers and statuses. **Separate** restores individual gifts. Moving a single item to another recipient or group takes it out of the combined gift.
+Drag a gift by its grip. Drop near an edge to reorder, or in the middle of another gift for that recipient to combine them. You can also select two items and choose **Combine into one gift**. Combined gifts appear in one row with a shared price total. Tap the names to view or edit each item’s price, notes, giver and status, or choose **Separate gifts**. Bulk status changes apply to all items in the row. Moving a single item to another recipient or group takes it out of the combined gift.
 
 Purchased and wrapped gifts share a sequence with imported gifts that have a positive numeric label and unspecified status. Each recipient starts at 1. A combined gift takes one number when any item qualifies. Reordering updates the displayed numbers and preserves the original labels.

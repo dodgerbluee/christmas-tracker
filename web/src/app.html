@@ -269,6 +269,38 @@
                 }
               </tracker-modal>
             }
+            @if (openedBundle; as bundle) {
+              <tracker-modal title="Combined gift" [busy]="busy" [error]="error" (dismiss)="closeBundle()">
+                <div class="bundle-total">
+                  <strong>{{ bundle.gift.recipient }} · {{ bundle.items.length }} items</strong>
+                  <span>{{ bundle.price === null ? 'Unpriced' : (bundle.price | currency) }}{{ bundle.partial ? ' + unpriced items' : '' }}</span>
+                </div>
+                @for (item of bundle.items; track item.id) {
+                  <div class="bundle-item">
+                    <div class="gift-info">
+                      <div class="gift-title">
+                        <span>{{ item.name }}</span>
+                        <span class="price">{{ item.priceCents === null ? '—' : (item.priceCents / 100 | currency) }}</span>
+                      </div>
+                      <div class="gift-meta">
+                        <span class="status" [attr.data-status]="item.status">{{ item.status }}</span>
+                        @if (item.giver) { <span class="giver" [attr.data-giver]="item.giver.trim().toLowerCase()">{{ item.giver }}</span> }
+                        @if (item.category && item.category !== item.status) { <span>{{ item.category }}</span> }
+                        @if (item.splitCount > 1) { <span>Split across {{ item.splitCount }} recipients</span> }
+                        @if (item.manualGiftNumber || (!item.numbered && item.giftNumber)) { <span>Original label {{ item.manualGiftNumber || item.giftNumber }}</span> }
+                      </div>
+                      @if (item.notes) { <p class="gift-note">{{ item.notes }}</p> }
+                    </div>
+                    @if (canEdit) {
+                      <button class="secondary" [disabled]="busy" [attr.aria-label]="'Edit ' + item.name" (click)="editGift(item)">Edit</button>
+                    }
+                  </div>
+                }
+                @if (canEdit) {
+                  <button class="secondary" [disabled]="busy" (click)="separateGift(bundle.gift)">Separate gifts</button>
+                }
+              </tracker-modal>
+            }
             @if (draft; as gift) {
               <tracker-modal [title]="deleting ? 'Delete gift' : gift.id ? 'Edit gift' : 'Add gift'" [busy]="busy" [error]="error" (dismiss)="closeGift()">
                 @if (!deleting) {
@@ -338,7 +370,7 @@
                       @if (!isStocking(gift)) { <label>Category <input name="category" [(ngModel)]="gift.category" maxlength="100"></label> }
                       <button class="secondary stocking-toggle" type="button" [attr.aria-pressed]="isStocking(gift)" (click)="toggleStocking(gift)">Stocking</button>
                     </div>
-                    @if (autoNumbered(gift.status) || (gift.status === 'Unspecified' && editingGift?.numbered) || editingGift?.bundle?.number) {
+                    @if (autoNumbered(gift.status) || (gift.status === 'Unspecified' && editingGift?.numbered) || (editingGift?.bundleId && editingGift?.numbered)) {
                       <div class="number-info">
                         <strong>Gift number
                           @if (editingGift; as saved) {
@@ -367,7 +399,7 @@
                 </form>
                 } @else {
                   <div class="actions delete-confirmation">
-                    <p>Delete {{ deleting.name }}? @if (deleting.bundle) { Other items in this gift will be kept. }</p>
+                    <p>Delete {{ deleting.name }}? @if (deleting.bundleId) { Other items in this gift will be kept. }</p>
                     <button class="danger" [disabled]="busy" (click)="deleteGift(deleting)">Confirm delete</button>
                     <button class="secondary" (click)="deleting = undefined">Keep gift</button>
                   </div>
@@ -420,11 +452,11 @@
                     <span>{{ giftCount(section.gifts) }} {{ giftCount(section.gifts) === 1 ? 'gift' : 'gifts' }} · {{ total(section.gifts) | currency }}</span>
                   </div>
                   @if (selecting) {
-                    @let count = selectedCount(section.gifts);
+                    @let count = selectedCount(section.rows);
                     <label class="section-check">
                       <input #all type="checkbox" [attr.aria-label]="'Select all gifts for ' + section.name" [disabled]="busy"
-                        [checked]="count === section.gifts.length" [indeterminate]="count > 0 && count < section.gifts.length"
-                        (change)="toggleSelection(section.gifts, all.checked)">
+                        [checked]="count === section.rows.length" [indeterminate]="count > 0 && count < section.rows.length"
+                        (change)="toggleSelection(section.rows, all.checked)">
                     </label>
                   } @else if (canEdit) {
                     <button class="add-person" [attr.aria-label]="'Add gift for ' + section.name" [disabled]="busy" (click)="editGift(undefined, section.name)">+</button>
@@ -432,21 +464,9 @@
                 </div>
                 <table class="gift-table" [attr.aria-labelledby]="'recipient-' + section.id">
                   <tbody>
-                    @for (gift of section.gifts; track gift.id) {
-                      @if (gift.bundle; as bundle) {
-                        @if (bundle.first === gift.id) {
-                          <tr class="bundle-header" (dragover)="hoverGift($event, gift)" (drop)="dropGift($event, gift)">
-                            <td><div class="bundle-summary">
-                              @if (bundle.number) { <span class="gift-number automatic"><span class="screen-reader-only">Gift number </span>{{ bundle.number }}</span> }
-                              <span>{{ bundle.count }} items · {{ bundle.total | currency }}{{ bundle.unpriced ? ' + unpriced' : '' }}</span>
-                              @if (canEdit && !selecting) {
-                                <button class="text-button" [disabled]="busy" (click)="separateGift(gift)">Separate</button>
-                              }
-                            </div></td>
-                          </tr>
-                        }
-                      }
-                      <tr [class.joined]="!!gift.bundle" [class.bundle-end]="gift.bundle?.last === gift.id"
+                    @for (row of section.rows; track row.gift.id) {
+                      @let gift = row.gift;
+                      <tr [class.joined]="!!gift.bundleId"
                           [class.selected]="selectedGifts.has(gift.id)" [attr.data-gift-id]="gift.id" (dragover)="hoverGift($event, gift)" (drop)="dropGift($event, gift)"
                           [class.gift-dragging]="draggedGift && sameGift(draggedGift, gift)" [class.split-gift]="gift.splitCount > 1"
                           [class.drop-before]="dropTarget?.id === gift.id && dropTarget?.mode === 'before'"
@@ -455,12 +475,12 @@
                         <td><div class="gift-name-cell">
                           @if (selecting) {
                             <label class="row-check">
-                              <input #pick type="checkbox" [attr.aria-label]="'Select ' + gift.name + ' for ' + section.name"
-                                [checked]="selectedGifts.has(gift.id)" [disabled]="busy" (change)="toggleSelection([gift], pick.checked)">
+                              <input #pick type="checkbox" [attr.aria-label]="'Select ' + row.name + ' for ' + section.name"
+                                [checked]="selectedGifts.has(gift.id)" [disabled]="busy" (change)="toggleSelection([row], pick.checked)">
                             </label>
-                          } @else if (canEdit && section.gifts.length > 1) {
+                          } @else if (canEdit && section.rows.length > 1) {
                             <button type="button" class="gift-handle" [attr.draggable]="!busy" [attr.aria-disabled]="busy"
-                              [attr.aria-label]="'Reorder ' + gift.name" aria-describedby="gift-order-help"
+                              [attr.aria-label]="'Reorder ' + row.name" aria-describedby="gift-order-help"
                               title="Drop in the center to combine, or at the edges to reorder"
                               (dragstart)="startGiftDrag($event, gift)" (dragend)="endGiftDrag()" (keydown)="reorderWithKey($event, gift)"
                               (pointerdown)="startTouchDrag($event, gift)" (pointermove)="hoverTouchGift($event)"
@@ -470,28 +490,36 @@
                           <div class="gift-info">
                             <div class="gift-title">
                               <div>
-                                @if (gift.splitCount > 1) {
-                                  <span class="split-mark" role="img" [attr.aria-label]="'Split across ' + gift.splitCount + ' recipients'" [title]="'Split across ' + gift.splitCount + ' recipients'">⇆</span>
+                                @if (row.items.length > 1) {
+                                  <button type="button" class="gift-edit bundle-names" [disabled]="busy || selecting"
+                                    [attr.aria-label]="'View combined gift: ' + row.name" [title]="row.name" (click)="openedBundle = row">
+                                    <span>{{ row.items[0].name }}</span><b>+</b><span>{{ row.items[1].name }}</span>
+                                    @if (row.items.length > 2) { <b>+{{ row.items.length - 2 }}</b> }
+                                  </button>
+                                } @else {
+                                  @if (gift.splitCount > 1) {
+                                    <span class="split-mark" role="img" [attr.aria-label]="'Split across ' + gift.splitCount + ' recipients'" [title]="'Split across ' + gift.splitCount + ' recipients'">⇆</span>
+                                  }
+                                  @if (canEdit && !selecting) {
+                                    <button type="button" class="gift-edit" [disabled]="busy" (click)="editGift(gift)">{{ gift.name }}</button>
+                                  } @else { <span>{{ gift.name }}</span> }
                                 }
-                                @if (canEdit && !selecting) {
-                                  <button type="button" class="gift-edit" [disabled]="busy" (click)="editGift(gift)">{{ gift.name }}</button>
-                                } @else { <span>{{ gift.name }}</span> }
                               </div>
-                              <span class="price">{{ gift.priceCents === null ? '—' : (gift.priceCents / 100 | currency) }}</span>
+                              <span class="price">{{ row.price === null ? '—' : (row.price | currency) }}{{ row.partial ? '+' : '' }}</span>
                             </div>
                             <div class="gift-meta">
-                              @if (gift.giftNumber && !gift.bundle?.number) {
+                              @if (gift.giftNumber && (gift.numbered || !gift.bundleId)) {
                                 @if (gift.numbered) {
                                   <span class="gift-number automatic"><span class="screen-reader-only">Gift number </span>{{ gift.giftNumber }}</span>
                                 } @else {
                                   <span class="manual-number">Manual {{ gift.giftNumber }}</span>
                                 }
                               }
-                              @if (gift.status !== 'Unspecified') { <span class="status" [attr.data-status]="gift.status">{{ gift.status }}</span> }
-                              @if (gift.giver) { <span class="giver" [attr.data-giver]="gift.giver.trim().toLowerCase()" [attr.title]="'From ' + gift.giver">{{ gift.giver }}</span> }
-                              @if (gift.category && gift.category !== gift.status) { <span>{{ gift.category }}</span> }
+                              @if (row.status !== 'Unspecified') { <span class="status" [attr.data-status]="row.status">{{ row.status }}</span> }
+                              @if (row.giver) { <span class="giver" [attr.data-giver]="row.giver.trim().toLowerCase()" [attr.title]="'From ' + row.giver">{{ row.giver }}</span> }
+                              @if (!gift.bundleId && gift.category && gift.category !== row.status) { <span>{{ gift.category }}</span> }
                             </div>
-                            @if (gift.notes) { <p class="gift-note">{{ gift.notes }}</p> }
+                            @if (!gift.bundleId && gift.notes) { <p class="gift-note">{{ gift.notes }}</p> }
                           </div>
                         </div></td>
                       </tr>
@@ -522,8 +550,8 @@
               <div>
                 <h3>{{ column.year }}</h3>
                 <p class="muted">{{ giftCount(column.gifts) }} gifts · {{ total(column.gifts) | currency }} recorded · {{ unpriced(column.gifts) }} unpriced</p>
-                @for (gift of column.gifts; track gift.id) {
-                  <div class="compare-gift"><span>{{ gift.name }}</span><span class="price">{{ gift.priceCents === null ? '—' : (gift.priceCents / 100 | currency) }}</span></div>
+                @for (row of column.rows; track row.gift.id) {
+                  <div class="compare-gift"><span>{{ row.name }}</span><span class="price">{{ row.price === null ? '—' : (row.price | currency) }}{{ row.partial ? '+' : '' }}</span></div>
                 }
               </div>
             }

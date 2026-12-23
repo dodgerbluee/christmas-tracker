@@ -27,7 +27,11 @@ interface GiftDetails {
 }
 interface Gift extends GiftDetails {
   id: number; recipientId: number; splitCount: number; manualGiftNumber?: string;
-  numbered?: boolean; bundleId?: number; bundle?: { first: number; last: number; count: number; total: number; unpriced: number; number: string };
+  numbered?: boolean; bundleId?: number;
+}
+interface GiftRow {
+  gift: Gift; items: Gift[]; name: string; status: GiftStatus | 'Mixed'; giver: string;
+  price: number | null; partial: boolean;
 }
 type DropMode = 'before' | 'after' | 'combine';
 interface Placement { recipient: string; groupId: number }
@@ -37,7 +41,7 @@ interface Share { username: string; role: 'viewer' | 'editor' }
 type GiftDraft = Omit<GiftDetails, 'priceCents' | 'recipient'> & {
   id?: number; price: number | null; recipients: GiftRecipient[]; distribution: Distribution;
 };
-interface CompareYear { year: number; gifts: Gift[] }
+interface CompareYear { year: number; gifts: Gift[]; rows: GiftRow[] }
 interface Comparison { id: number; recipient: string; years: CompareYear[] }
 
 class RequestError extends Error {
@@ -102,7 +106,7 @@ class App implements OnInit {
   recipients: Group[] = [];
   list?: GiftList;
   private listGifts: Gift[] = [];
-  giftSections: { id: number; name: string; gifts: Gift[]; ornament: number }[] = [];
+  giftSections: { id: number; name: string; gifts: Gift[]; rows: GiftRow[]; ornament: number }[] = [];
   recipientGroups: Placement[] = [];
   shares: Share[] = [];
   sharing = false;
@@ -114,6 +118,7 @@ class App implements OnInit {
   private listOptionsTrigger?: HTMLElement;
   private pendingRecipientJump?: number;
   private toolbarReturnTarget?: HTMLElement;
+  openedBundle?: GiftRow;
   draft?: GiftDraft;
   deleting?: Gift;
   draggedRecipient?: number;
@@ -501,7 +506,7 @@ class App implements OnInit {
   get ownedLists() { return this.lists.filter(list => list.year === this.year && list.role === 'owner'); }
   get sharedLists() { return this.lists.filter(list => list.role !== 'owner'); }
   get owners() { return [...new Set(this.lists.map(list => list.owner))]; }
-  get hasOpenModal() { return this.creating || this.sharing || !!this.draft || this.linking || this.accountModal !== null || this.listOptionsOpen; }
+  get hasOpenModal() { return this.creating || this.sharing || !!this.openedBundle || !!this.draft || this.linking || this.accountModal !== null || this.listOptionsOpen; }
 
   switchView(view: 'lists' | 'compare') {
     this.screen = 'home';
@@ -597,6 +602,7 @@ class App implements OnInit {
   }
 
   private closeEditors() {
+    this.openedBundle = undefined;
     this.stopSelecting();
     this.endRecipientDrag();
     this.endGiftDrag();
@@ -666,7 +672,7 @@ class App implements OnInit {
     const sections = new Map<number, (typeof this.giftSections)[number]>();
     for (const gift of rows) {
       if (!sections.has(gift.recipientId)) {
-        sections.set(gift.recipientId, { id: gift.recipientId, name: gift.recipient, gifts: [], ornament: 0 });
+        sections.set(gift.recipientId, { id: gift.recipientId, name: gift.recipient, gifts: [], rows: [], ornament: 0 });
       }
       sections.get(gift.recipientId)!.gifts.push(gift);
     }
@@ -675,26 +681,35 @@ class App implements OnInit {
     const alphabetical = [...this.giftSections].sort((a, b) => a.name.localeCompare(b.name));
     alphabetical.forEach((section, index) => {
       section.ornament = index % 6;
-      // Each consecutive group of joined items represents one present.
-      const gifts = section.gifts;
-      for (let start = 0; start < gifts.length;) {
-        const first = gifts[start];
-        if (!first.bundleId) {
-          start++;
-          continue;
-        }
-        let end = start + 1;
-        while (gifts[end]?.bundleId === first.bundleId) end++;
-        const items = gifts.slice(start, end);
-        const label = first.numbered ? first.giftNumber : '';
-        const bundle = {
-          first: first.id, last: items[items.length - 1].id, count: items.length,
-          total: this.total(items), unpriced: this.unpriced(items), number: label
-        };
-        for (const item of items) item.bundle = bundle;
-        start = end;
-      }
+      section.rows = this.giftRows(section.gifts);
     });
+  }
+
+  // The API keeps joined items consecutive. Use the first ID for selection and
+  // drag operations, but keep the original items for editing and bulk updates.
+  private giftRows(gifts: Gift[]): GiftRow[] {
+    const rows: GiftRow[] = [];
+    for (let start = 0; start < gifts.length;) {
+      const gift = gifts[start];
+      let end = start + 1;
+      while (gift.bundleId && gifts[end]?.bundleId === gift.bundleId) end++;
+      const items = gifts.slice(start, end);
+      const missing = this.unpriced(items);
+      rows.push({
+        gift, items, name: items.map(item => item.name).join(' + '),
+        status: items.every(item => item.status === gift.status) ? gift.status : 'Mixed',
+        giver: items.every(item => item.giver === gift.giver) ? gift.giver : 'Multiple',
+        price: missing === items.length ? null : this.total(items),
+        partial: missing > 0 && missing < items.length
+      });
+      start = end;
+    }
+    return rows;
+  }
+
+  closeBundle() {
+    this.openedBundle = undefined;
+    this.error = '';
   }
 
   startRecipientDrag(event: DragEvent, id: number) {
@@ -811,27 +826,30 @@ class App implements OnInit {
     this.bulkStatus = '';
   }
 
-  toggleSelection(gifts: Gift[], checked: boolean) {
-    for (const gift of gifts) {
+  toggleSelection(rows: GiftRow[], checked: boolean) {
+    for (const { gift } of rows) {
       if (checked) this.selectedGifts.add(gift.id);
       else this.selectedGifts.delete(gift.id);
     }
   }
 
-  selectedCount(gifts: Gift[]) {
-    return gifts.filter(gift => this.selectedGifts.has(gift.id)).length;
+  selectedCount(rows: GiftRow[]) {
+    return rows.filter(({ gift }) => this.selectedGifts.has(gift.id)).length;
   }
 
   applyStatus() {
     if (!this.list || !this.canEdit || !this.bulkStatus || !this.selectedGifts.size) return;
     const path = '/lists/' + this.list.id + '/gifts';
-    const ids = [...this.selectedGifts];
+    const count = this.selectedGifts.size;
+    const ids = this.giftSections.flatMap(section => section.rows)
+      .filter(row => this.selectedGifts.has(row.gift.id))
+      .flatMap(row => row.items.map(item => item.id));
     const status = this.bulkStatus;
     return this.act(async () => {
       await api(path + '/status', 'PUT', { ids, status });
       this.gifts = await api<Gift[]>(path);
       this.stopSelecting();
-      this.orderMessage = `${ids.length} ${ids.length === 1 ? 'gift' : 'gifts'} marked ${status}.`;
+      this.orderMessage = `${count} ${count === 1 ? 'gift' : 'gifts'} marked ${status}.`;
     });
   }
 
@@ -845,6 +863,7 @@ class App implements OnInit {
   }
 
   editGift(gift?: Gift, recipient = '') {
+    this.openedBundle = undefined;
     this.customGiver = !!gift?.giver && !this.givers.includes(gift.giver);
     this.addedTax = undefined;
     this.deleting = undefined;
@@ -874,6 +893,7 @@ class App implements OnInit {
     const path = '/lists/' + this.list.id + '/gifts';
     return this.act(async () => {
       await api(path + '/' + gift.id + '/bundle', 'DELETE');
+      this.closeBundle();
       this.gifts = await api<Gift[]>(path);
       this.orderMessage = 'Items separated.';
     });
@@ -904,8 +924,7 @@ class App implements OnInit {
     const bounds = row.getBoundingClientRect();
     const fraction = (pointerY - bounds.top) / bounds.height;
     const mode = fraction < .28 ? 'before' : fraction > .72 ? 'after' : 'combine';
-    const id = mode === 'before' ? target.bundle?.first : mode === 'after' ? target.bundle?.last : target.id;
-    this.dropTarget = { id: id ?? target.id, mode };
+    this.dropTarget = { id: target.id, mode };
     return true;
   }
 
@@ -965,10 +984,9 @@ class App implements OnInit {
   }
 
   private adjacentGift(gift: Gift, offset: -1 | 1) {
-    const edge = offset === -1 ? gift.bundle?.first : gift.bundle?.last;
-    const index = this.gifts.findIndex(item => item.id === (edge ?? gift.id));
-    const next = this.gifts[index + offset];
-    return next?.recipientId === gift.recipientId ? next : undefined;
+    const rows = this.giftSections.find(section => section.id === gift.recipientId)?.rows ?? [];
+    const index = rows.findIndex(row => this.sameGift(row.gift, gift));
+    return index < 0 ? undefined : rows[index + offset]?.gift;
   }
 
   moveGiftByOffset(id: number, offset: -1 | 1) {
@@ -1007,8 +1025,8 @@ class App implements OnInit {
         this.stopSelecting();
         this.orderMessage = `${gift.name} and ${target.name} combined into one gift.`;
       } else {
-        const siblings = this.gifts.filter(row => row.recipientId === gift.recipientId && (!row.bundle || row.bundle.first === row.id));
-        const position = siblings.findIndex(row => this.sameGift(row, gift)) + 1;
+        const siblings = this.giftSections.find(section => section.id === gift.recipientId)?.rows ?? [];
+        const position = siblings.findIndex(row => this.sameGift(row.gift, gift)) + 1;
         this.orderMessage = `${gift.name} moved to position ${position} of ${siblings.length}.`;
       }
     });
@@ -1097,11 +1115,14 @@ class App implements OnInit {
           if (!recipients.has(gift.recipientId)) {
             recipients.set(gift.recipientId, {
               id: gift.recipientId, recipient: gift.recipient,
-              years: years.map(year => ({ year, gifts: [] }))
+              years: years.map(year => ({ year, gifts: [], rows: [] }))
             });
           }
           recipients.get(gift.recipientId)!.years.find(year => year.year === batch.year)!.gifts.push(gift);
         }
+      }
+      for (const person of recipients.values()) {
+        for (const column of person.years) column.rows = this.giftRows(column.gifts);
       }
       this.comparison = [...recipients.values()].sort((a,b) => a.recipient.localeCompare(b.recipient));
     });

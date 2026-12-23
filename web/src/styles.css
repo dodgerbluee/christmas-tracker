@@ -396,12 +396,28 @@ gift-ornament { display: flex; }
 .order-row { display: flex; gap: .4rem; align-items: center; border-top: 1px solid var(--border); padding: .35rem 0; }
 .order-row > span { flex: 1; overflow-wrap: anywhere; }
 
-.gift-table .bundle-header td { padding: .4rem .65rem; background: var(--surface-muted); }
-.bundle-summary { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .4rem; font-size: .78rem; font-weight: 600; }
-.bundle-summary button { margin-left: auto; font-size: inherit; min-height: 1.7rem; }
-.gift-table .joined td, .gift-table .bundle-header td { border-left: 3px solid var(--primary-fill); }
-.gift-table .joined + .joined td { border-top-style: dashed; }
-.gift-table .bundle-end td { border-bottom: 2px solid var(--border); }
+.bundle-names { display: flex; min-width: 0; align-items: baseline; gap: .25rem; }
+.bundle-names span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bundle-names b { color: var(--evergreen); flex-shrink: 0; }
+.bundle-names:disabled { pointer-events: none; }
+.joined .gift-meta { flex-wrap: nowrap; }
+.joined .giver { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.joined .status { flex-shrink: 0; white-space: nowrap; }
+@container (max-width: 210px) {
+  .joined .gift-title > div { width: 100%; }
+  .joined .gift-meta { gap: .16rem; }
+  .joined :is(.status, .giver) { padding-inline: .25rem; font-size: .68rem; }
+}
+@container (max-width: 170px) {
+  .joined .status::before { display: none; }
+  .joined .status { min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+  .bundle-names { font-size: .77rem; gap: .12rem; }
+}
+.bundle-total, .bundle-item { display: flex; align-items: center; justify-content: space-between; gap: 1rem; overflow-wrap: anywhere; }
+.bundle-total { flex-wrap: wrap; margin-bottom: .75rem; }
+.bundle-item { padding-block: .85rem; border-top: 1px solid var(--border); }
+.bundle-item .gift-title { font-size: .94rem; }
+.bundle-item .gift-note { margin-top: .4rem; }
 .manual-number { border: 1px solid var(--border); padding: 0 .3rem; border-radius: .35rem; }
 .gift-table .drop-combine td { position: relative; box-shadow: inset 0 0 0 2px var(--evergreen); }
 .gift-table .drop-combine td::after {
