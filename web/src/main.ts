@@ -146,6 +146,7 @@ class App implements OnInit {
   creating = false;
   newGroup = '';
   newGroupId = 0;
+  groupMenuOpen = false;
   listOptionsOpen = false;
   private listOptionsTrigger?: HTMLElement;
   private pendingRecipientJump?: number;
@@ -661,12 +662,14 @@ class App implements OnInit {
     });
   }
 
-  selectListById(id: number | null) {
-    const list = this.lists.find(item => item.id === id);
-    if (list) return this.selectList(list);
+  get groupChoices() { return [...this.ownedLists, ...this.sharedLists]; }
+
+  dismissGroupMenuOutside(switcher: HTMLElement, target: EventTarget | null) {
+    if (this.groupMenuOpen && target instanceof Node && !switcher.contains(target)) this.groupMenuOpen = false;
   }
 
   selectList(list: GiftList) {
+    if (list.id === this.list?.id) return;
     return this.act(async () => {
       this.year = list.year;
       await this.openList(list);

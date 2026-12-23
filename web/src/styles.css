@@ -120,11 +120,11 @@ body:has(.tracker-dialog[open]) { overflow: hidden; }
 .username-role, .avatar-menu-identity { display: flex; flex-direction: column; }
 
 
-.avatar-menu { position: absolute; top: calc(100% + 10px); right: 0; min-width: 200px; padding: 4px; z-index: 5; background: var(--paper); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 12px #0004; }
+.avatar-menu, .group-menu { position: absolute; top: calc(100% + 10px); right: 0; min-width: 200px; padding: 4px; z-index: 5; background: var(--paper); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 12px #0004; }
 .avatar-menu-identity { padding: 12px 15px; margin-bottom: 4px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .avatar-menu-identity small { color: var(--muted); }
-.avatar-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--control-size); padding: .55rem .75rem; border: 0; border-radius: calc(var(--control-radius) - .15rem); color: inherit; background: transparent; font-size: .9rem; text-align: left; }
-.avatar-menu-item:hover { background: var(--hover); }
+.avatar-menu-item, .group-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--control-size); padding: .55rem .75rem; border: 0; border-radius: calc(var(--control-radius) - .15rem); color: inherit; background: transparent; font-size: .9rem; text-align: left; }
+.avatar-menu-item:hover, .group-menu button:hover { background: var(--hover); }
 .avatar-menu-item svg { flex-shrink: 0; }
 .avatar-menu-divider { height: 1px; background: var(--border); margin: 4px 0; }
 .settings-heading h1 { font: 600 1.8rem/1.2 system-ui, sans-serif; }
@@ -199,14 +199,15 @@ account-menu, .masthead .quiet { margin-left: auto; }
 .workspace-compare-filters { margin-top: 1rem; }
 .list-toolbar { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
 .mobile-year { display: none; }
-.list-toolbar h1 { min-width: 0; max-width: 100%; }
-.list-picker { position: relative; overflow-wrap: anywhere; min-height: var(--control-size); }
-/* Size the native picker to the visible group name, even with long shared group labels. */
-.list-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font: 400 1rem/1.4 system-ui, sans-serif; letter-spacing: normal; }
-.list-picker:has(select:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.group-switcher { position: relative; min-width: 0; max-width: 100%; }
+.list-picker { padding: 0; letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; min-height: var(--control-size); }
+.list-picker[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.group-menu { left: 0; right: auto; width: max-content; max-width: min(22rem, 92vw); max-height: 60dvh; overflow: auto; overflow-wrap: anywhere; }
+.group-menu button[aria-current] { background: var(--wash); color: var(--evergreen); font-weight: 600; }
+.group-menu button[aria-current]::after { content: "✓"; margin-left: auto; }
+.group-menu hr { border: 0; border-top: 1px solid var(--border); margin: .25rem 0; }
 .list-picker:hover { color: var(--muted); }
 .list-toolbar .actions { margin-left: auto; gap: .65rem; }
-.list-options { min-height: var(--control-size); }
 .list-toolbar .primary { background: #be3740; padding-inline: 1.1rem; }
 .list-toolbar .primary:hover:not(:disabled) { background: #a52931; }
 .year-control { display: inline-grid; grid-template-columns: auto 3.3rem auto; background: var(--paper); border: 1px solid var(--border); border-radius: var(--control-radius); }
@@ -402,8 +403,7 @@ gift-ornament { display: flex; }
 .bundle-editor .custom-giver { grid-column: 1 / -1; }
 .bulk-bar .message { margin: 0; grid-column: 1 / -1; }
 @media (max-width: 720px) {
-  .list-toolbar .actions { width: 100%; gap: .35rem; }
-  .list-toolbar .list-options { margin-right: auto; font-size: .8rem; }
+  .list-toolbar .actions { gap: .35rem; }
   .list-toolbar .select-mode { padding-inline: .6rem; }
 }
 @media (max-width: 640px) {
