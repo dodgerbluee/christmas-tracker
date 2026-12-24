@@ -154,3 +154,14 @@ CREATE TABLE IF NOT EXISTS checklist_completions (
  year INTEGER NOT NULL CHECK (year BETWEEN 1900 AND 9999),
  PRIMARY KEY (task_id, year)
 );
+
+CREATE TABLE IF NOT EXISTS gift_history (
+ id INTEGER PRIMARY KEY,
+ list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+ actor TEXT NOT NULL,
+ action TEXT NOT NULL,
+ recipient TEXT NOT NULL,
+ items TEXT NOT NULL,
+ created INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS history_by_list ON gift_history(list_id,id);

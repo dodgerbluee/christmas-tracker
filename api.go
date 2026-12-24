@@ -113,6 +113,7 @@ func (a *app) registerAPI(mux *http.ServeMux) {
 	auth("POST /api/groups", a.createGroup)
 	auth("GET /api/recipients", a.recipients)
 	list("GET /api/lists/{list}/gifts", "viewer", a.gifts)
+	list("GET /api/lists/{list}/history", "viewer", a.giftHistory)
 	list("PUT /api/lists/{list}/recipient-order", "editor", a.setRecipientOrder)
 	list("GET /api/lists/{list}/recipient-groups", "editor", a.recipientGroups)
 	list("POST /api/lists/{list}/gifts", "editor", a.saveGift)
@@ -313,8 +314,10 @@ func (a *app) updateGifts(w http.ResponseWriter, r *http.Request, tx *sql.Tx, li
 		problem(w, 400, "Gift details exceed the allowed limits")
 		return
 	}
+	action := "Updated"
 	var wish bool
 	if input.Status != nil {
+		action = "Marked " + *input.Status
 		status, isWish, ok := storedGiftStatus(*input.Status)
 		if !ok {
 			problem(w, 400, "Choose a valid status")
@@ -358,6 +361,9 @@ func (a *app) updateGifts(w http.ResponseWriter, r *http.Request, tx *sql.Tx, li
 			_, err = tx.Exec(`INSERT INTO gift_flags(gift_id,wish_list) VALUES (?,?)
 				ON CONFLICT(gift_id) DO UPDATE SET wish_list=excluded.wish_list`, updated, wish)
 		}
+		if err == nil {
+			err = recordGift(tx, list, id, user, action, false)
+		}
 		if err != nil {
 			serverError(w, err)
 			return
@@ -376,6 +382,10 @@ func recipientID(tx *sql.Tx, owner int64, name string) (int64, error) {
 func (a *app) deleteGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list, owner int64, user account) {
 	id, ok := pathID(w, r, "gift")
 	if !ok {
+		return
+	}
+	if err := recordGift(tx, list, id, user, "Deleted", false); err != nil {
+		serverError(w, err)
 		return
 	}
 	var deleted int64

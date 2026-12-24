@@ -140,7 +140,16 @@ func (a *app) saveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list,
 			price = &amount
 		}
 		var giftID int64
+		action := "Added"
 		if index == 0 && existingID != 0 {
+			action = "Edited"
+			if target != list {
+				if err := recordGift(tx, list, existingID, user, "Moved out", false); err != nil {
+					serverError(w, err)
+					return
+				}
+				action = "Moved in"
+			}
 			err = tx.QueryRow(`UPDATE gifts SET list_id=?,recipient_id=?,name=?,price_cents=?,status=?,giver=?,category=?,notes=?,gift_number=?
 				WHERE list_id=? AND id=? RETURNING id`, target, recipient, input.Name, price, status,
 				input.Giver, input.Category, input.Notes, input.GiftNumber, list, existingID).Scan(&giftID)
@@ -152,6 +161,9 @@ func (a *app) saveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list,
 		if err == nil {
 			_, err = tx.Exec(`INSERT INTO gift_flags(gift_id,wish_list,split_count) VALUES (?,?,?)
 				ON CONFLICT(gift_id) DO UPDATE SET wish_list=excluded.wish_list, split_count=excluded.split_count`, giftID, wish, splitCount)
+		}
+		if err == nil {
+			err = recordGift(tx, target, giftID, user, action, false)
 		}
 		if err != nil {
 			serverError(w, err)

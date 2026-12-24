@@ -78,7 +78,7 @@ Use **Add Recipient** for a gift that goes to more than one person. **Split** di
 
 Drag the six-dot grip next to a recipient’s name onto another card to change the order. You can also use **List options → Recipient order**. Everyone sharing that group and year sees the same order.
 
-Drag a gift by its grip. Drop near an edge to reorder, or in the middle of another gift for that recipient to combine them. You can also select two items and choose **Combine into one gift**. Combined gifts appear in one row with a shared price total. Tap the names to view or edit each item’s price, notes, giver and status, or choose **Separate gifts**. Choose **Edit all items** to update status, giver, category (including Stocking), or notes together. Fields set to **No change** retain each item’s original value. Use **Select** to set **Status** or **From** across rows and recipients. Both changes apply to every item in each selected row. Moving a single item to another recipient or group takes it out of the combined gift.
+Drag a gift by its grip. Drop near an edge to reorder, or in the middle of another gift for that recipient to combine them. You can also select two items and choose **Combine into one gift**. Review the recipient and all items, then choose **Confirm merge**. Cancel leaves the order and selection unchanged. Combined gifts appear in one row with a shared price total. Tap the names to view or edit each item’s price, notes, giver and status, or choose **Separate gifts**. Choose **Edit all items** to update status, giver, category (including Stocking), or notes together. Fields set to **No change** retain each item’s original value. Use **Select** to set **Status** or **From** across rows and recipients. Both changes apply to every item in each selected row. Moving a single item to another recipient or group takes it out of the combined gift.
 
 The summary tracks **Purchased**, **Received**, and **Wrapped** as cumulative percentages of **Total gifts**. Mark a gift Received when it arrives. A wrapped gift counts toward all three percentages. Wish List and Stocking items are excluded. A combined gift counts once and reaches each stage when all its included items do.
 
@@ -87,3 +87,8 @@ Purchased, received, and wrapped gifts share a sequence with imported gifts that
 ## Christmas Checklist
 
 The **Christmas Checklist** tab opens your personal checklist for the selected year. It works even if you have no gift lists. Add a task as **Yearly** to have it appear unchecked each new year, or **One-time** to keep it in just the selected year. Use the year arrows to review earlier checkmarks or plan ahead. Removing a yearly task stops it from the selected year onward and preserves earlier years.
+
+
+## Gift history
+
+Open the group dropdown and choose **Gift history** to see the latest 100 gift changes for that group and year. Everyone with access to the list can see the recipient, gift names, action, username, and time. History begins when this version is installed. It includes merges, separations, reordering, additions, edits, bulk changes, moves between lists, and deletions. Gift names remain in history after deletion.

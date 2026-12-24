@@ -568,3 +568,12 @@ gift-ornament { display: flex; }
   .checklist-heading h1 { font-size: clamp(1rem, 5.4vw, 1.4rem); }
   .workspace-nav { gap: .25rem; }
 }
+
+.merge-preview, .gift-history { list-style: none; padding: 0; overflow-wrap: anywhere; }
+.merge-preview { margin: 1rem 0; background: var(--surface-muted); border-radius: var(--control-radius); }
+.merge-preview li { padding: .65rem .85rem; font-weight: 600; }
+.merge-preview li + li, .gift-history li { border-top: 1px solid var(--border); }
+.merge-actions { justify-content: flex-end; margin-top: 1rem; }
+.gift-history { margin: .85rem 0 0; }
+.gift-history li { display: grid; gap: .15rem; padding: .75rem 0; }
+.gift-history strong { font-size: .88rem; color: var(--evergreen); }

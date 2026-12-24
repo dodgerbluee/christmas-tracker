@@ -701,11 +701,33 @@ func TestCombineAndSeparateGifts(t *testing.T) {
 		}
 		return rows
 	}
+	const historyPath = "/api/lists/1/history"
+	history := func() []giftEvent {
+		t.Helper()
+		var events []giftEvent
+		if err := json.Unmarshal(request(t, h, "GET", historyPath, "", bob, 200).Body.Bytes(), &events); err != nil {
+			t.Fatal(err)
+		}
+		return events
+	}
+	request(t, h, "GET", historyPath, "", nil, 401)
+	request(t, h, "GET", "/api/lists/2/history", "", bob, 404)
+	request(t, h, "PUT", list+"/3/order", `{"targetId":1,"combine":true,"expectedIds":[1,2,3]}`, alice, 409)
+	if len(history()) != 0 || read()[0].BundleID != 0 {
+		t.Fatal("stale merge changed the list or history")
+	}
 	const join = `{"targetId":1,"combine":true}`
 	request(t, h, "PUT", list+"/3/order", join, bob, 403)
 	request(t, h, "PUT", list+"/4/order", join, alice, 409)
 	request(t, h, "PUT", list+"/3/order", `{"targetId":5,"combine":true}`, alice, 409)
-	request(t, h, "PUT", list+"/3/order", join, alice, 204)
+	request(t, h, "PUT", list+"/3/order", `{"targetId":1,"combine":true,"expectedIds":[1,3]}`, alice, 204)
+	events := history()
+	if len(events) != 1 || events[0].Actor != "alice" || events[0].Action != "Merged" || events[0].Recipient != "Alex" || events[0].Items != "Pencils + Notebook" || events[0].Created <= 0 {
+		t.Fatalf("unexpected merge history: %+v", events)
+	}
+	if got := request(t, h, "GET", "/api/lists/2/history", "", alice, 200).Body.String(); strings.TrimSpace(got) != "[]" {
+		t.Fatalf("history leaked to another year: %s", got)
+	}
 	rows := read()
 	if len(rows) != 4 || rows[0].BundleID == 0 || rows[0].BundleID != rows[1].BundleID ||
 		rows[0].GiftNumber != "1" || rows[1].GiftNumber != "1" || rows[2].GiftNumber != "2" || rows[3].GiftNumber != "1" ||
@@ -739,6 +761,10 @@ func TestCombineAndSeparateGifts(t *testing.T) {
 	rows = read()
 	if len(rows) != 3 || rows[0].ID != 3 || rows[0].BundleID != 0 || rows[0].GiftNumber != "1" {
 		t.Fatalf("deleted one item: %+v", rows)
+	}
+	events = history()
+	if len(events) != 8 || events[0].Action != "Deleted" || events[0].Items != "Puzzle" || events[4].Action != "Separated" || events[4].Items != "Pencils + Notebook" || events[5].Action != "Marked Wrapped" || events[6].Action != "Reordered" {
+		t.Fatalf("unexpected gift history: %+v", events)
 	}
 }
 

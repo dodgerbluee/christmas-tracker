@@ -244,6 +244,9 @@
                 }
                 @if (groupChoices.length) { <hr> }
                 <button type="button" aria-haspopup="dialog" (click)="groupMenuOpen = false; openListOptions(groupTrigger)">List Options</button>
+                @if (list) {
+                  <button type="button" aria-haspopup="dialog" (click)="showHistory(groupTrigger)">Gift history</button>
+                }
               </div>
             }
           </div>
@@ -364,6 +367,37 @@
                 }
               </section>
             </div>
+            @if (pendingMerge; as merge) {
+              <tracker-modal title="Merge gifts?" [busy]="busy" [error]="error" (dismiss)="pendingMerge = undefined; error = ''">
+                <p>Combine these items into one gift for <strong>{{ merge.target.recipient }}</strong>?</p>
+                <ul class="merge-preview">
+                  @for (item of merge.items; track item.id) {
+                    <li>{{ item.name }}</li>
+                  }
+                </ul>
+                <p class="muted">Each item keeps its own price and status. You can separate them later.</p>
+                <div class="actions merge-actions">
+                  <button type="button" class="secondary" [disabled]="busy" (click)="pendingMerge = undefined; error = ''">Cancel</button>
+                  <button type="button" class="primary" [disabled]="busy" (click)="confirmMerge()">Confirm merge</button>
+                </div>
+              </tracker-modal>
+            }
+            @if (historyEvents; as events) {
+              <tracker-modal title="Gift history" [busy]="busy" [error]="error" (dismiss)="closeHistory()">
+                <p class="muted">{{ active.group }} · {{ active.year }} · Last 100 changes</p>
+                <ol class="gift-history">
+                  @for (entry of events; track entry.id) {
+                    <li>
+                      <strong>{{ entry.action }} · {{ entry.recipient }}</strong>
+                      <span>{{ entry.items }}</span>
+                      <small class="muted">{{ entry.actor }} · {{ entry.created * 1000 | date:'medium' }}</small>
+                    </li>
+                  } @empty {
+                    @if (!error) { <li>{{ busy ? 'Loading history…' : 'No changes recorded yet.' }}</li> }
+                  }
+                </ol>
+              </tracker-modal>
+            }
             @if (sharing) {
               <tracker-modal [title]="'Share ' + active.group + ' for ' + active.year" [busy]="busy" [error]="error" [notice]="notice" (dismiss)="closeSharing()">
                 <form class="inline-form" (ngSubmit)="saveShare()">

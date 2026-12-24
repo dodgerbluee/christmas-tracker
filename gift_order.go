@@ -81,6 +81,9 @@ func (a *app) separateGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, l
 		return
 	}
 	if err == nil {
+		err = recordGift(tx, list, id, user, "Separated", true)
+	}
+	if err == nil {
 		_, err = tx.Exec(`DELETE FROM gift_bundles WHERE bundle_id=?`, bundle)
 	}
 	finish(w, tx, err)
@@ -92,9 +95,10 @@ func (a *app) moveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list,
 		return
 	}
 	var input struct {
-		TargetID int64 `json:"targetId"`
-		After    bool  `json:"after"`
-		Combine  bool  `json:"combine"`
+		TargetID    int64   `json:"targetId"`
+		After       bool    `json:"after"`
+		Combine     bool    `json:"combine"`
+		ExpectedIDs []int64 `json:"expectedIds"`
 	}
 	if !decode(w, r, &input) {
 		return
@@ -139,6 +143,10 @@ func (a *app) moveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list,
 	}
 	if input.Combine {
 		joined := append(slices.Clone(blocks[target]), moving...)
+		if input.ExpectedIDs != nil && !slices.EqualFunc(joined, input.ExpectedIDs, func(g gift, id int64) bool { return g.ID == id }) {
+			problem(w, 409, "These items changed. Review the refreshed list before merging.")
+			return
+		}
 		if err := combineItems(tx, joined); err != nil {
 			serverError(w, err)
 			return
@@ -163,5 +171,9 @@ func (a *app) moveGift(w http.ResponseWriter, r *http.Request, tx *sql.Tx, list,
 			return
 		}
 	}
-	finish(w, tx, nil)
+	action := "Reordered"
+	if input.Combine {
+		action = "Merged"
+	}
+	finish(w, tx, recordGift(tx, list, id, user, action, true))
 }

@@ -37,6 +37,10 @@ interface GiftRow {
   gift: Gift; items: Gift[]; name: string; status: GiftStatus | 'Mixed'; giver: string;
   price: number | null; partial: boolean; hasStocking: boolean;
 }
+interface GiftEvent {
+  id: number; actor: string; action: string; recipient: string; items: string; created: number;
+}
+interface PendingMerge { gift: Gift; target: Gift; items: Gift[] }
 type DropMode = 'before' | 'after' | 'combine';
 interface Placement { recipient: string; groupId: number }
 interface GiftRecipient extends Placement { groupChosen: boolean; newRecipient?: boolean }
@@ -162,6 +166,8 @@ class App implements OnInit {
   private pendingRecipientJump?: number;
   private toolbarReturnTarget?: HTMLElement;
   openedBundle?: GiftRow;
+  pendingMerge?: PendingMerge;
+  historyEvents?: GiftEvent[];
   draft?: GiftDraft;
   deleting?: Gift;
   draggedRecipient?: number;
@@ -557,7 +563,7 @@ class App implements OnInit {
   get ownedLists() { return this.lists.filter(list => list.year === this.year && list.role === 'owner'); }
   get sharedLists() { return this.lists.filter(list => list.role !== 'owner'); }
   get owners() { return [...new Set(this.lists.map(list => list.owner))]; }
-  get hasOpenModal() { return !!this.removingTask || this.creating || this.sharing || !!this.openedBundle || !!this.draft || this.linking || this.accountModal !== null || this.listOptionsOpen; }
+  get hasOpenModal() { return !!this.pendingMerge || !!this.historyEvents || !!this.removingTask || this.creating || this.sharing || !!this.openedBundle || !!this.draft || this.linking || this.accountModal !== null || this.listOptionsOpen; }
 
   switchView(view: HomeTab) {
     this.screen = 'home';
@@ -658,6 +664,8 @@ class App implements OnInit {
   }
 
   private closeEditors() {
+    this.pendingMerge = undefined;
+    this.historyEvents = undefined;
     this.editingBundle = false;
     this.openedBundle = undefined;
     this.stopSelecting();
@@ -1078,16 +1086,53 @@ class App implements OnInit {
     return this.gifts.find(gift => gift.id === this.draft?.id);
   }
 
+  showHistory(trigger: HTMLElement) {
+    const list = this.list;
+    if (!list || this.busy) return;
+    this.groupMenuOpen = false;
+    this.toolbarReturnTarget = trigger;
+    this.historyEvents = [];
+    return this.act(async () => {
+      this.historyEvents = await api<GiftEvent[]>('/lists/' + list.id + '/history');
+    });
+  }
+
+  closeHistory() {
+    this.historyEvents = undefined;
+    this.error = '';
+    this.restoreToolbarFocus();
+  }
+
   moveGift(gift: Gift, target: Gift, mode: DropMode) {
+    if (!this.canEdit || this.busy || gift.recipientId !== target.recipientId || this.sameGift(gift, target)) return;
+    if (mode === 'combine') {
+      this.error = '';
+      const members = (row: Gift) => this.gifts.filter(item => this.sameGift(item, row));
+      this.pendingMerge = { gift, target, items: [...members(target), ...members(gift)] };
+      return;
+    }
+    return this.saveMove(gift, target, mode);
+  }
+
+  confirmMerge() {
+    const merge = this.pendingMerge;
+    if (!merge) return;
+    return this.saveMove(merge.gift, merge.target, 'combine', merge.items.map(item => item.id));
+  }
+
+  private saveMove(gift: Gift, target: Gift, mode: DropMode, expectedIds?: number[]) {
     const list = this.list;
     if (!list || !this.canEdit || gift.recipientId !== target.recipientId || this.sameGift(gift, target)) return;
     this.orderMessage = '';
     return this.act(async () => {
       const path = '/lists/' + list.id + '/gifts';
       try {
-        await api(path + '/' + gift.id + '/order', 'PUT', { targetId: target.id, after: mode === 'after', combine: mode === 'combine' });
+        await api(path + '/' + gift.id + '/order', 'PUT', { targetId: target.id, after: mode === 'after', combine: mode === 'combine', expectedIds });
+        this.pendingMerge = undefined;
       } catch (error) {
         if (error instanceof RequestError && (error.status === 404 || error.status === 409)) {
+          this.pendingMerge = undefined;
+          this.stopSelecting();
           this.gifts = await api<Gift[]>(path);
         }
         throw error;
